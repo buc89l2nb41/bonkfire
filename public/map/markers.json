@@ -1,0 +1,92 @@
+{
+ "units": "m, Y up (glTF axes)",
+ "note": "이름과 위치만 있는 자리 표시입니다. 동작은 게임 쪽이 정합니다.",
+ "markers": [
+  {
+   "name": "crater_center",
+   "part": "crater",
+   "pos_m": [
+    0,
+    -0.2,
+    0
+   ]
+  },
+  {
+   "name": "rim_height",
+   "part": "crater",
+   "pos_m": [
+    17.3,
+    3.8,
+    0
+   ]
+  },
+  {
+   "name": "lava_surface",
+   "part": "lava",
+   "pos_m": [
+    0,
+    -0.2,
+    0
+   ],
+   "radius_m": 12.6
+  },
+  {
+   "name": "ledge_tip",
+   "part": "ledge_east",
+   "pos_m": [
+    26.011,
+    3.8,
+    -12.129
+   ]
+  },
+  {
+   "name": "ledge_tip",
+   "part": "ledge_west",
+   "pos_m": [
+    -26.969,
+    3.8,
+    9.816
+   ]
+  },
+  {
+   "name": "spawn",
+   "part": "spawn_n",
+   "pos_m": [
+    0,
+    3.8,
+    -18
+   ],
+   "team": 1
+  },
+  {
+   "name": "spawn",
+   "part": "spawn_e",
+   "pos_m": [
+    18,
+    3.8,
+    0
+   ],
+   "team": 2
+  },
+  {
+   "name": "spawn",
+   "part": "spawn_s",
+   "pos_m": [
+    0,
+    3.8,
+    18
+   ],
+   "team": 3
+  },
+  {
+   "name": "spawn",
+   "part": "spawn_w",
+   "pos_m": [
+    -18,
+    3.8,
+    0
+   ],
+   "team": 4
+  }
+ ]
+}

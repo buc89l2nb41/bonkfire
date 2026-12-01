@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BONKFIRE</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="overlay">
+    <div class="panel" id="boot">
+      <h1>BONKFIRE</h1>
+      <p class="status" id="boot-status">화면을 준비합니다.</p>
+    </div>
+  </div>
+  <script>
+    window.addEventListener("error", () => {
+      const el = document.getElementById("boot-status");
+      if (el) el.textContent = "화면을 시작하지 못했습니다. 새로고침해 주세요.";
+    });
+  </script>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>

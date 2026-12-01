@@ -1,0 +1,822 @@
+{
+ "units": "m, Y up (glTF axes)",
+ "yaw": "degrees around +Y",
+ "instances": [
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 4,
+   "meshes": {
+    "lod0": [
+     "rim_rock#4:rock:lod0"
+    ],
+    "lod1": [
+     "rim_rock#4:rock:lod1"
+    ],
+    "lod2": [
+     "rim_rock#4:rock:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      19.767,
+      3.75,
+      -9.616
+     ],
+     "yaw_deg": 252.3,
+     "scale": 1.24,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      19.943,
+      3.75,
+      -9.847
+     ],
+     "yaw_deg": 351.8,
+     "scale": 0.862,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -11.377,
+      3.75,
+      18.918
+     ],
+     "yaw_deg": 54.9,
+     "scale": 1.288,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -19.709,
+      3.75,
+      -10.549
+     ],
+     "yaw_deg": 358.1,
+     "scale": 1.176,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -6.37,
+      3.75,
+      21.037
+     ],
+     "yaw_deg": 104.9,
+     "scale": 1.093,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -10.236,
+      3.75,
+      19.946
+     ],
+     "yaw_deg": 64,
+     "scale": 0.643,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      1.669,
+      3.75,
+      21.949
+     ],
+     "yaw_deg": 193.5,
+     "scale": 0.833,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -20.685,
+      3.75,
+      -7.555
+     ],
+     "yaw_deg": 163.1,
+     "scale": 0.757,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -19.893,
+      3.75,
+      -9.927
+     ],
+     "yaw_deg": 99.5,
+     "scale": 1.205,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -2.953,
+      3.75,
+      -21.8
+     ],
+     "yaw_deg": 258.6,
+     "scale": 0.885,
+     "part": "rim_rocks"
+    }
+   ]
+  },
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 1,
+   "meshes": {
+    "lod0": [
+     "rim_rock#1:rock:lod0"
+    ],
+    "lod1": [
+     "rim_rock#1:rock:lod1"
+    ],
+    "lod2": [
+     "rim_rock#1:rock:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      -13.302,
+      3.75,
+      17.598
+     ],
+     "yaw_deg": 198,
+     "scale": 1.058,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      22.099,
+      3.75,
+      -0.471
+     ],
+     "yaw_deg": 1.7,
+     "scale": 0.874,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -0.912,
+      3.75,
+      22.292
+     ],
+     "yaw_deg": 163.4,
+     "scale": 0.806,
+     "part": "rim_rocks"
+    }
+   ]
+  },
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 3,
+   "meshes": {
+    "lod0": [
+     "rim_rock#3:rock:lod0"
+    ],
+    "lod1": [
+     "rim_rock#3:rock:lod1"
+    ],
+    "lod2": [
+     "rim_rock#3:rock:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      21.937,
+      3.75,
+      -2.973
+     ],
+     "yaw_deg": 132.9,
+     "scale": 1.19,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      9.74,
+      3.75,
+      -20.124
+     ],
+     "yaw_deg": 273.2,
+     "scale": 1.232,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -21.231,
+      3.75,
+      7.04
+     ],
+     "yaw_deg": 131,
+     "scale": 0.557,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      1.954,
+      3.75,
+      -22.383
+     ],
+     "yaw_deg": 301.7,
+     "scale": 1.327,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      14.537,
+      3.75,
+      -17.086
+     ],
+     "yaw_deg": 339.3,
+     "scale": 1.393,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -15.914,
+      3.75,
+      15.12
+     ],
+     "yaw_deg": 39.6,
+     "scale": 0.929,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      22.477,
+      3.75,
+      0.21
+     ],
+     "yaw_deg": 208.7,
+     "scale": 1.081,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      8.201,
+      3.75,
+      20.413
+     ],
+     "yaw_deg": 330.1,
+     "scale": 1.12,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -22.009,
+      3.75,
+      -3.004
+     ],
+     "yaw_deg": 49.6,
+     "scale": 0.849,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      18.805,
+      3.75,
+      -11.64
+     ],
+     "yaw_deg": 225.6,
+     "scale": 0.895,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -13.748,
+      3.75,
+      -17.401
+     ],
+     "yaw_deg": 16.8,
+     "scale": 0.636,
+     "part": "rim_rocks"
+    },
+    {
+     "pos_m": [
+      -19.634,
+      3.75,
+      -10.089
+     ],
+     "yaw_deg": 331.3,
+     "scale": 1.383,
+     "part": "rim_rocks"
+    }
+   ]
+  },
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 2,
+   "meshes": {
+    "lod0": [
+     "rim_rock#2:rock:lod0"
+    ],
+    "lod1": [
+     "rim_rock#2:rock:lod1"
+    ],
+    "lod2": [
+     "rim_rock#2:rock:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      12.73,
+      3.75,
+      18.339
+     ],
+     "yaw_deg": 75.3,
+     "scale": 1.382,
+     "part": "rim_rocks"
+    }
+   ]
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 3,
+   "meshes": {
+    "lod0": [
+     "burnt_tree#3:char:lod0",
+     "burnt_tree#3:ember:lod0"
+    ],
+    "lod1": [
+     "burnt_tree#3:char:lod1",
+     "burnt_tree#3:ember:lod1"
+    ],
+    "lod2": [
+     "burnt_tree#3:char:lod2",
+     "burnt_tree#3:ember:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      27.831,
+      -30.904,
+      -31.696
+     ],
+     "yaw_deg": 216,
+     "scale": 1.67,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -54.986,
+      -40.845,
+      -36.48
+     ],
+     "yaw_deg": 255.6,
+     "scale": 1.485,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      1.372,
+      -38.445,
+      59.972
+     ],
+     "yaw_deg": 251.4,
+     "scale": 2.133,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      27.357,
+      -28.123,
+      -23.551
+     ],
+     "yaw_deg": 177.9,
+     "scale": 1.136,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -39.304,
+      -29.603,
+      1.569
+     ],
+     "yaw_deg": 239.5,
+     "scale": 1.705,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -47.272,
+      -34.454,
+      -16.317
+     ],
+     "yaw_deg": 177.1,
+     "scale": 1.23,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -56.829,
+      -38.552,
+      -20.031
+     ],
+     "yaw_deg": 291,
+     "scale": 1.41,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -26.352,
+      -27.812,
+      23.664
+     ],
+     "yaw_deg": 46.1,
+     "scale": 0.965,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      54.656,
+      -38.087,
+      22.462
+     ],
+     "yaw_deg": 290.9,
+     "scale": 1.252,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      42.391,
+      -35.643,
+      -31.782
+     ],
+     "yaw_deg": 228.4,
+     "scale": 1.345,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -34.819,
+      -29.873,
+      19.534
+     ],
+     "yaw_deg": 16,
+     "scale": 2.11,
+     "part": "burnt_trees"
+    }
+   ]
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 4,
+   "meshes": {
+    "lod0": [
+     "burnt_tree#4:char:lod0",
+     "burnt_tree#4:ember:lod0"
+    ],
+    "lod1": [
+     "burnt_tree#4:char:lod1",
+     "burnt_tree#4:ember:lod1"
+    ],
+    "lod2": [
+     "burnt_tree#4:char:lod2",
+     "burnt_tree#4:ember:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      -49.952,
+      -42.156,
+      -47.984
+     ],
+     "yaw_deg": 40.1,
+     "scale": 1.997,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -57.351,
+      -37.854,
+      11.586
+     ],
+     "yaw_deg": 219.5,
+     "scale": 1.313,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -17.294,
+      -31.662,
+      -40.283
+     ],
+     "yaw_deg": 190.3,
+     "scale": 0.976,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      12.922,
+      -42.164,
+      68.07
+     ],
+     "yaw_deg": 354.7,
+     "scale": 1.628,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      23.481,
+      -22.511,
+      14.577
+     ],
+     "yaw_deg": 220.6,
+     "scale": 1.439,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -29.063,
+      -39.462,
+      55.367
+     ],
+     "yaw_deg": 6.4,
+     "scale": 2.073,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -21.665,
+      -36.204,
+      49.883
+     ],
+     "yaw_deg": 131.4,
+     "scale": 2.011,
+     "part": "burnt_trees"
+    }
+   ]
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 1,
+   "meshes": {
+    "lod0": [
+     "burnt_tree#1:char:lod0",
+     "burnt_tree#1:ember:lod0"
+    ],
+    "lod1": [
+     "burnt_tree#1:char:lod1",
+     "burnt_tree#1:ember:lod1"
+    ],
+    "lod2": [
+     "burnt_tree#1:char:lod2",
+     "burnt_tree#1:ember:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      41.634,
+      -32.334,
+      17.874
+     ],
+     "yaw_deg": 357.1,
+     "scale": 1.097,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      38.325,
+      -29.307,
+      5.284
+     ],
+     "yaw_deg": 179.7,
+     "scale": 1.135,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -24.034,
+      -35.512,
+      -46.85
+     ],
+     "yaw_deg": 47.3,
+     "scale": 1.906,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      37.526,
+      -30.415,
+      -16.791
+     ],
+     "yaw_deg": 212.8,
+     "scale": 1.422,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -8.237,
+      -39.153,
+      61.206
+     ],
+     "yaw_deg": 333.3,
+     "scale": 1.311,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      47.893,
+      -34.574,
+      15.408
+     ],
+     "yaw_deg": 98,
+     "scale": 2.04,
+     "part": "burnt_trees"
+    }
+   ]
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 2,
+   "meshes": {
+    "lod0": [
+     "burnt_tree#2:char:lod0",
+     "burnt_tree#2:ember:lod0"
+    ],
+    "lod1": [
+     "burnt_tree#2:char:lod1",
+     "burnt_tree#2:ember:lod1"
+    ],
+    "lod2": [
+     "burnt_tree#2:char:lod2",
+     "burnt_tree#2:ember:lod2"
+    ]
+   },
+   "transforms": [
+    {
+     "pos_m": [
+      -29.201,
+      -27.211,
+      17.613
+     ],
+     "yaw_deg": 156.1,
+     "scale": 1.464,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      55.47,
+      -41.661,
+      -39.382
+     ],
+     "yaw_deg": 347.3,
+     "scale": 2.141,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      34.211,
+      -32.738,
+      -31.037
+     ],
+     "yaw_deg": 327.6,
+     "scale": 1.876,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      62.831,
+      -41.901,
+      27.606
+     ],
+     "yaw_deg": 270.1,
+     "scale": 1.081,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -39.532,
+      -31.638,
+      -18.83
+     ],
+     "yaw_deg": 301.1,
+     "scale": 1.336,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -11.746,
+      -38.606,
+      59.236
+     ],
+     "yaw_deg": 118.4,
+     "scale": 1.457,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      7.886,
+      -41.309,
+      -66.684
+     ],
+     "yaw_deg": 354.6,
+     "scale": 1.008,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -47.704,
+      -34.268,
+      13.387
+     ],
+     "yaw_deg": 250.7,
+     "scale": 1.285,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -11.756,
+      -26.955,
+      -31.416
+     ],
+     "yaw_deg": 0.9,
+     "scale": 1.261,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      2.316,
+      -38.976,
+      61.27
+     ],
+     "yaw_deg": 282.9,
+     "scale": 1.653,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -40.721,
+      -35.035,
+      -31.47
+     ],
+     "yaw_deg": 208.4,
+     "scale": 2.051,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      29.068,
+      -26.993,
+      16.904
+     ],
+     "yaw_deg": 337.2,
+     "scale": 1.711,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -9.744,
+      -26.507,
+      31.071
+     ],
+     "yaw_deg": 105,
+     "scale": 1.015,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      61.321,
+      -39.067,
+      5.232
+     ],
+     "yaw_deg": 188,
+     "scale": 1.827,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      67.714,
+      -41.826,
+      -9.943
+     ],
+     "yaw_deg": 90.4,
+     "scale": 1.407,
+     "part": "burnt_trees"
+    },
+    {
+     "pos_m": [
+      -34.458,
+      -32.706,
+      30.658
+     ],
+     "yaw_deg": 134.8,
+     "scale": 1.263,
+     "part": "burnt_trees"
+    }
+   ]
+  }
+ ]
+}

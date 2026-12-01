@@ -1,0 +1,921 @@
+{
+ "format": "mapsmith-bundle",
+ "version": 1,
+ "name": "caldera",
+ "sceneHash": "ad065a97",
+ "profile": "bonkfire",
+ "style": "toon-warm",
+ "units": "m",
+ "axes": {
+  "up": "+Y",
+  "handedness": "right",
+  "note": "glTF 축 그대로. 언리얼 5.4 glTF 가져오기: (x, y, z) m → (x, z, y) × 100 cm, 세로축 회전은 부호가 바뀜 (2026-11-30 측정, docs/BUNDLE.md)"
+ },
+ "files": {
+  "lods": [
+   {
+    "file": "map_lod0.glb",
+    "cell_m": 0,
+    "tris": 72164
+   },
+   {
+    "file": "map_lod1.glb",
+    "cell_m": 1.2,
+    "tris": 68590
+   },
+   {
+    "file": "map_lod2.glb",
+    "cell_m": 3,
+    "tris": 42839
+   }
+  ],
+  "textures": [],
+  "props": "props.glb",
+  "instances": "instances.json",
+  "collision": "collision.glb",
+  "full": "baked_full.glb",
+  "palette": "palette.png",
+  "markers": "markers.json",
+  "scene": "scene.json",
+  "report": "bake.json"
+ },
+ "statics": [
+  {
+   "name": "solid:crater:vc",
+   "bounds_m": {
+    "min": [
+     -12.5,
+     -0.5,
+     -12.5
+    ],
+    "max": [
+     12.5,
+     -0.2,
+     12.5
+    ]
+   },
+   "role": "solid",
+   "mat": "crater",
+   "glow": false,
+   "vertexColor": true,
+   "parts": [
+    "crater"
+   ],
+   "trisPerLod": [
+    320,
+    320,
+    320
+   ]
+  },
+  {
+   "name": "walk:crater:vc",
+   "bounds_m": {
+    "min": [
+     -17.3,
+     -0.2,
+     -17.3
+    ],
+    "max": [
+     17.3,
+     3.8,
+     17.3
+    ]
+   },
+   "role": "walk",
+   "mat": "crater",
+   "glow": false,
+   "vertexColor": true,
+   "parts": [
+    "crater"
+   ],
+   "trisPerLod": [
+    320,
+    176,
+    104
+   ]
+  },
+  {
+   "name": "walk:rimAsh:vc",
+   "bounds_m": {
+    "min": [
+     -22.5,
+     3.8,
+     -22.5
+    ],
+    "max": [
+     22.5,
+     3.8,
+     22.5
+    ]
+   },
+   "role": "walk",
+   "mat": "rimAsh",
+   "glow": false,
+   "vertexColor": true,
+   "parts": [
+    "crater"
+   ],
+   "trisPerLod": [
+    2240,
+    2240,
+    2240
+   ]
+  },
+  {
+   "name": "solid:cliff:vc",
+   "bounds_m": {
+    "min": [
+     -219.933,
+     -87.411,
+     -220.064
+    ],
+    "max": [
+     220.569,
+     3.8,
+     220.286
+    ]
+   },
+   "role": "solid",
+   "mat": "cliff",
+   "glow": false,
+   "vertexColor": true,
+   "parts": [
+    "crater"
+   ],
+   "trisPerLod": [
+    54400,
+    51173,
+    25818
+   ]
+  },
+  {
+   "name": "walk:lava:vc",
+   "bounds_m": {
+    "min": [
+     -12.6,
+     -0.2,
+     -12.6
+    ],
+    "max": [
+     12.6,
+     -0.2,
+     12.6
+    ]
+   },
+   "role": "walk",
+   "mat": "lava",
+   "glow": true,
+   "vertexColor": true,
+   "parts": [
+    "lava"
+   ],
+   "trisPerLod": [
+    10112,
+    10112,
+    10112
+   ]
+  },
+  {
+   "name": "walk:plank",
+   "bounds_m": {
+    "min": [
+     -14.9,
+     3.546,
+     -14.925
+    ],
+    "max": [
+     14.933,
+     3.815,
+     14.924
+    ]
+   },
+   "role": "walk",
+   "mat": "plank",
+   "glow": false,
+   "vertexColor": false,
+   "parts": [
+    "bridge_ne",
+    "bridge_nw"
+   ],
+   "trisPerLod": [
+    1248,
+    1248,
+    1248
+   ]
+  },
+  {
+   "name": "solid:beam",
+   "bounds_m": {
+    "min": [
+     -14.832,
+     3.115,
+     -14.832
+    ],
+    "max": [
+     14.832,
+     3.565,
+     14.832
+    ]
+   },
+   "role": "solid",
+   "mat": "beam",
+   "glow": false,
+   "vertexColor": false,
+   "parts": [
+    "bridge_ne",
+    "bridge_nw"
+   ],
+   "trisPerLod": [
+    48,
+    48,
+    48
+   ]
+  },
+  {
+   "name": "solid:stone",
+   "bounds_m": {
+    "min": [
+     -27.648,
+     -0.85,
+     -15.556
+    ],
+    "max": [
+     27.317,
+     4.301,
+     15.556
+    ]
+   },
+   "role": "solid",
+   "mat": "stone",
+   "glow": false,
+   "vertexColor": false,
+   "parts": [
+    "bridge_ne",
+    "bridge_nw",
+    "ledge_east",
+    "ledge_west"
+   ],
+   "trisPerLod": [
+    536,
+    361,
+    165
+   ]
+  },
+  {
+   "name": "dress:lavaGlow",
+   "bounds_m": {
+    "min": [
+     -7.749,
+     -0.263,
+     -7.749
+    ],
+    "max": [
+     7.749,
+     -0.037,
+     7.749
+    ]
+   },
+   "role": "dress",
+   "mat": "lavaGlow",
+   "glow": true,
+   "vertexColor": false,
+   "parts": [
+    "bridge_ne",
+    "bridge_nw"
+   ],
+   "trisPerLod": [
+    1080,
+    1064,
+    1064
+   ]
+  },
+  {
+   "name": "walk:ledge",
+   "bounds_m": {
+    "min": [
+     -27.482,
+     2.6,
+     -13.489
+    ],
+    "max": [
+     26.645,
+     3.8,
+     11.226
+    ]
+   },
+   "role": "walk",
+   "mat": "ledge",
+   "glow": false,
+   "vertexColor": false,
+   "parts": [
+    "ledge_east",
+    "ledge_west"
+   ],
+   "trisPerLod": [
+    24,
+    24,
+    24
+   ]
+  },
+  {
+   "name": "solid:cliff",
+   "bounds_m": {
+    "min": [
+     -26.335,
+     -5.2,
+     -13.134
+    ],
+    "max": [
+     25.399,
+     2.8,
+     11.031
+    ]
+   },
+   "role": "solid",
+   "mat": "cliff",
+   "glow": false,
+   "vertexColor": false,
+   "parts": [
+    "ledge_east",
+    "ledge_west"
+   ],
+   "trisPerLod": [
+    36,
+    24,
+    24
+   ]
+  },
+  {
+   "name": "dress:ash",
+   "bounds_m": {
+    "min": [
+     -101.149,
+     -25.669,
+     -100.766
+    ],
+    "max": [
+     89.4,
+     -14.337,
+     94.344
+    ]
+   },
+   "role": "dress",
+   "mat": "ash",
+   "glow": false,
+   "vertexColor": false,
+   "parts": [
+    "ash"
+   ],
+   "trisPerLod": [
+    1800,
+    1800,
+    1672
+   ]
+  }
+ ],
+ "instanceGroups": [
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 4,
+   "count": 10,
+   "meshes": 1
+  },
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 1,
+   "count": 3,
+   "meshes": 1
+  },
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 3,
+   "count": 12,
+   "meshes": 1
+  },
+  {
+   "asset": "rim_rock",
+   "gen": "rock",
+   "variant": 2,
+   "count": 1,
+   "meshes": 1
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 3,
+   "count": 11,
+   "meshes": 2
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 4,
+   "count": 7,
+   "meshes": 2
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 1,
+   "count": 6,
+   "meshes": 2
+  },
+  {
+   "asset": "burnt_tree",
+   "gen": "charredTree",
+   "variant": 2,
+   "count": 16,
+   "meshes": 2
+  }
+ ],
+ "collision": [
+  {
+   "name": "collision:walk",
+   "role": "walk",
+   "tris": 12472,
+   "use": "보이지 않음, 충돌만. 엔진에서 복잡한 충돌을 단순 충돌로 사용"
+  },
+  {
+   "name": "collision:solid",
+   "role": "solid",
+   "tris": 4118,
+   "use": "보이지 않음, 충돌만. 엔진에서 복잡한 충돌을 단순 충돌로 사용"
+  }
+ ],
+ "materials": {
+  "ash": {
+   "color": "#6e5560",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.1875,
+    0.25
+   ]
+  },
+  "beam": {
+   "color": "#6a4426",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.3125,
+    0.25
+   ]
+  },
+  "char": {
+   "color": "#2e2220",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.4375,
+    0.25
+   ]
+  },
+  "cliff": {
+   "color": "#4b3a3a",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.5625,
+    0.25
+   ]
+  },
+  "crater": {
+   "color": "#4a3333",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": null
+  },
+  "ember": {
+   "color": "#ff6a2a",
+   "kind": "glow",
+   "glow": true,
+   "paletteUV": [
+    0.6875,
+    0.25
+   ]
+  },
+  "lava": {
+   "color": "#ff8a25",
+   "kind": "glow",
+   "glow": true,
+   "paletteUV": null
+  },
+  "lavaGlow": {
+   "color": "#ffa040",
+   "kind": "glow",
+   "glow": true,
+   "paletteUV": [
+    0.8125,
+    0.25
+   ]
+  },
+  "ledge": {
+   "color": "#7d6c62",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.9375,
+    0.25
+   ]
+  },
+  "plank": {
+   "color": "#9a6a3e",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.0625,
+    0.75
+   ]
+  },
+  "rimAsh": {
+   "color": "#8a7a6e",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": null
+  },
+  "rock": {
+   "color": "#5e4e4a",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.1875,
+    0.75
+   ]
+  },
+  "stone": {
+   "color": "#6e605a",
+   "kind": "toon",
+   "glow": false,
+   "paletteUV": [
+    0.3125,
+    0.75
+   ]
+  }
+ },
+ "shading": {
+  "model": "toon 3단 + 잉크 외곽선",
+  "note": "빛·그림자는 엔진이 정합니다. 색은 팔레트 칸(UV) 또는 꼭짓점 색(lava 등)."
+ },
+ "expect": {
+  "staticMeshes": 12,
+  "instanceGroups": 8,
+  "instances": 66,
+  "trisPerLodStatic": [
+   72164,
+   68590,
+   42839
+  ],
+  "collisionTris": 16590,
+  "staticBounds_m": {
+   "min": [
+    -219.933,
+    -87.411,
+    -220.064
+   ],
+   "max": [
+    220.569,
+    4.301,
+    220.286
+   ]
+  },
+  "instanceBounds_m": {
+   "min": [
+    -57.351,
+    -42.164,
+    -66.684
+   ],
+   "max": [
+    67.714,
+    3.75,
+    68.07
+   ]
+  },
+  "standSamples_m": [
+   [
+    -23.482,
+    3.8,
+    9.5
+   ],
+   [
+    -20.482,
+    3.8,
+    -5.5
+   ],
+   [
+    -19.482,
+    3.8,
+    -0.5
+   ],
+   [
+    -18.482,
+    3.8,
+    0.5
+   ],
+   [
+    -17.482,
+    3.8,
+    -1.5
+   ],
+   [
+    -16.482,
+    3.8,
+    -5.5
+   ],
+   [
+    -15.482,
+    3.8,
+    -10.5
+   ],
+   [
+    -15.482,
+    3.8,
+    14.5
+   ],
+   [
+    -14.482,
+    2.614,
+    6.5
+   ],
+   [
+    -13.482,
+    0.993,
+    -3.5
+   ],
+   [
+    -12.482,
+    3.8,
+    -15.5
+   ],
+   [
+    -12.482,
+    2.458,
+    9.5
+   ],
+   [
+    -11.482,
+    -0.2,
+    -3.5
+   ],
+   [
+    -10.482,
+    3.8,
+    -17.5
+   ],
+   [
+    -10.482,
+    0.125,
+    7.5
+   ],
+   [
+    -9.482,
+    -0.2,
+    -6.5
+   ],
+   [
+    -9.482,
+    3.8,
+    19.5
+   ],
+   [
+    -8.482,
+    -0.2,
+    3.5
+   ],
+   [
+    -7.482,
+    2.247,
+    -13.5
+   ],
+   [
+    -7.482,
+    2.982,
+    14.5
+   ],
+   [
+    -6.482,
+    -0.2,
+    -3.5
+   ],
+   [
+    -6.482,
+    3.8,
+    21.5
+   ],
+   [
+    -5.482,
+    -0.2,
+    2.5
+   ],
+   [
+    -4.482,
+    3.634,
+    -16.5
+   ],
+   [
+    -4.482,
+    -0.2,
+    8.5
+   ],
+   [
+    -3.482,
+    -0.2,
+    -10.5
+   ],
+   [
+    -3.482,
+    1.81,
+    14.5
+   ],
+   [
+    -2.482,
+    3.806,
+    -4.5
+   ],
+   [
+    -2.482,
+    3.8,
+    20.5
+   ],
+   [
+    -1.482,
+    3.809,
+    1.5
+   ],
+   [
+    -0.482,
+    3.8,
+    -17.5
+   ],
+   [
+    -0.482,
+    -0.2,
+    7.5
+   ],
+   [
+    0.518,
+    -0.2,
+    -10.5
+   ],
+   [
+    0.518,
+    3.142,
+    16.5
+   ],
+   [
+    1.518,
+    3.81,
+    -2.5
+   ],
+   [
+    2.518,
+    3.8,
+    -21.5
+   ],
+   [
+    2.518,
+    3.798,
+    3.5
+   ],
+   [
+    3.518,
+    2.631,
+    -15.5
+   ],
+   [
+    3.518,
+    -0.2,
+    9.5
+   ],
+   [
+    4.518,
+    -0.2,
+    -9.5
+   ],
+   [
+    4.518,
+    2.839,
+    15.5
+   ],
+   [
+    5.518,
+    3.788,
+    -3.5
+   ],
+   [
+    5.518,
+    3.8,
+    21.5
+   ],
+   [
+    6.518,
+    -0.2,
+    2.5
+   ],
+   [
+    7.518,
+    3.742,
+    -15.5
+   ],
+   [
+    7.518,
+    1.54,
+    12.5
+   ],
+   [
+    8.518,
+    -0.2,
+    -4.5
+   ],
+   [
+    8.518,
+    3.8,
+    20.5
+   ],
+   [
+    9.518,
+    -0.2,
+    5.5
+   ],
+   [
+    10.518,
+    3.786,
+    -8.5
+   ],
+   [
+    10.518,
+    3.8,
+    16.5
+   ],
+   [
+    11.518,
+    -0.2,
+    2.5
+   ],
+   [
+    12.518,
+    3.791,
+    -10.5
+   ],
+   [
+    12.518,
+    3.8,
+    14.5
+   ],
+   [
+    13.518,
+    0.841,
+    2.5
+   ],
+   [
+    14.518,
+    3.002,
+    -7.5
+   ],
+   [
+    15.518,
+    3.8,
+    -15.5
+   ],
+   [
+    15.518,
+    3.8,
+    9.5
+   ],
+   [
+    16.518,
+    3.652,
+    4.5
+   ],
+   [
+    17.518,
+    3.8,
+    0.5
+   ],
+   [
+    18.518,
+    3.8,
+    -1.5
+   ],
+   [
+    19.518,
+    3.8,
+    -0.5
+   ],
+   [
+    20.518,
+    3.8,
+    2.5
+   ],
+   [
+    22.518,
+    3.8,
+    -11.5
+   ]
+  ],
+  "standTolerance_m": 0.12
+ },
+ "markers": 9
+}
