@@ -2,12 +2,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+import { setupVolcanic, volcanicMaterial, addLavaLook, resizeVolcanic, renderVolcanic, volcanicOn } from "./volcanic.js";
 
 const bootStatus = document.getElementById("boot-status");
 if (bootStatus) bootStatus.textContent = "엔진은 켜졌습니다. 맵을 확인합니다.";
 
 // 원본 수치는 cm. 여기서는 MapSmith와 같이 미터(÷100).
-// 카메라: 파티 각도(피치 -32, 요 -45, 시야 75)를 유지하고, 놀이터가 한 화면에 들어오게 거리를 잡는다.
+// 카메라: 파티 각도(피치 -32, 요 -45, 시야 75).
+// 메뉴에서는 원형 림(반지름 22.5m)까지만 담고, 인게임에서는 내 장작 쪽으로 당긴다.
 // 맵 메시는 만들지 않는다. ./map/bundle.json (MapSmith 굽기 결과)만 읽는다.
 
 const RADIUS = 0.42;
@@ -26,8 +28,10 @@ const CAM_PITCH = -32;
 const CAM_YAW = -45;
 const CAM_FOV = 75;
 const CAM_LAG = 8;
-// 림 22.5m, 난간 끝 27.6m. 그 바깥 절벽(±220m)은 배경이다.
-const MAP_RADIUS = 32;
+const CAM_ZOOM = 2.2;
+// 림 바깥 반지름 22.5m. 메뉴는 이 원까지만. 인게임은 장작 주변 8m.
+const RING_RADIUS = 22.5;
+const PLAY_RADIUS = 8;
 
 const LOOKS = ["#e2b15a", "#7ec0de", "#e4876c", "#9ccc78"];
 
@@ -47,6 +51,7 @@ const lookAt = new THREE.Vector3();
 const camPos = new THREE.Vector3();
 const desiredCam = new THREE.Vector3();
 const camOffset = new THREE.Vector3();
+let camArm = 0;
 
 const hemi = new THREE.HemisphereLight("#fff4e4", "#4a342c", 0.9);
 scene.add(hemi);
@@ -90,13 +95,25 @@ const state = {
 const loader = new GLTFLoader();
 const texLoader = new THREE.TextureLoader();
 
-function frameArm() {
+function frameArm(radius) {
   const pitch = Math.abs(CAM_PITCH) * Math.PI / 180;
   const tanV = Math.tan(THREE.MathUtils.degToRad(CAM_FOV) / 2);
   const tanH = tanV * Math.max(camera.aspect, 0.5);
   const byNear = Math.sin(pitch) / tanV + Math.cos(pitch);
   const bySide = 1 / tanH;
-  return MAP_RADIUS * 1.12 * Math.max(byNear, bySide);
+  return radius * 1.08 * Math.max(byNear, bySide);
+}
+
+function cameraTarget() {
+  const inGame = state.phase === "countdown" || state.phase === "playing" || state.phase === "roundover";
+  if (!inGame) {
+    return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
+  }
+  const p = state.players.find((q) => q.scheme === "mouse")
+    || state.players.find((q) => !q.eliminated)
+    || state.players[0];
+  if (!p) return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
+  return { x: p.x, y: p.y + 1.1, z: p.z, radius: PLAY_RADIUS };
 }
 
 function springOffset(pitchDeg, yawDeg, arm) {
@@ -117,6 +134,7 @@ function resize() {
   camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
+  resizeVolcanic();
 }
 
 function clamp(v, a, b) {
@@ -162,8 +180,11 @@ async function loadMap() {
   try {
   state.bundle = bundle;
   const base = "/map/";
+  const volcanic = bundle.style === "volcanic";
+  if (volcanic) setupVolcanic(renderer, scene, camera, { hemi, sun });
+  const lod = volcanic ? bundle.files.lods[0] : bundle.files.lods[2];
   const [visual, props, collision, palette, markerRes] = await Promise.all([
-    loader.loadAsync(base + bundle.files.lods[2].file),
+    loader.loadAsync(base + lod.file),
     loader.loadAsync(base + bundle.files.props),
     loader.loadAsync(base + bundle.files.collision),
     texLoader.loadAsync(base + bundle.files.palette),
@@ -177,7 +198,8 @@ async function loadMap() {
   state.markers = markerRes.markers || [];
   state.lava = state.markers.find((m) => m.name === "lava_surface") || null;
   if (state.lava) {
-    lavaLight.position.set(state.lava.pos_m[0], state.lava.pos_m[1] + 1.5, state.lava.pos_m[2]);
+    if (volcanic) addLavaLook(scene, lavaLight, state.lava);
+    else lavaLight.position.set(state.lava.pos_m[0], state.lava.pos_m[1] + 1.5, state.lava.pos_m[2]);
     state.focus.set(state.lava.pos_m[0], 3, state.lava.pos_m[2]);
   }
 
@@ -224,9 +246,12 @@ function prepareCollision(root) {
 
 function materialFor(mesh) {
   const geo = mesh.geometry;
-  const matName = (mesh.name.split(":")[1] || "").replace(/#\d+/, "");
+  // three.js가 이름에서 : 를 지우므로, 굽기 파일이 넣어 둔 재질 이름을 먼저 쓴다.
+  const raw = (mesh.userData && (mesh.userData.mat || mesh.userData.name)) || mesh.name || "";
+  const matName = String(raw).includes(":") ? (String(raw).split(":")[1] || "").replace(/#\d+/, "") : String(raw);
   const spec = (state.bundle.materials && state.bundle.materials[matName]) || {};
   const hasUv = !!geo.getAttribute("uv");
+  if (state.bundle.style === "volcanic") return volcanicMaterial(renderer, mesh, matName);
   const mat = new THREE.MeshToonMaterial({
     color: hasUv ? 0xffffff : new THREE.Color(spec.color || "#c8b8a4"),
     map: hasUv ? state.palette : null,
@@ -243,35 +268,45 @@ function materialFor(mesh) {
 }
 
 function styleTree(root) {
+  const volcanic = state.bundle.style === "volcanic";
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     obj.material = materialFor(obj);
-    obj.castShadow = false;
-    obj.receiveShadow = false;
+    if (!volcanic) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    }
   });
 }
 
 function placeProps(propRoot, data) {
   const byName = new Map();
   propRoot.traverse((obj) => {
-    if (obj.isMesh) byName.set(obj.name, obj);
+    if (!obj.isMesh) return;
+    byName.set(obj.name, obj);
+    if (obj.userData && obj.userData.name) byName.set(obj.userData.name, obj);
   });
   const dummy = new THREE.Object3D();
   for (const group of data.instances || []) {
-    const meshName = group.meshes && group.meshes.lod2 && group.meshes.lod2[0];
-    const src = meshName && byName.get(meshName);
-    if (!src || !group.transforms) continue;
-    const mat = materialFor(src);
-    const im = new THREE.InstancedMesh(src.geometry, mat, group.transforms.length);
-    group.transforms.forEach((t, i) => {
-      dummy.position.set(t.pos_m[0], t.pos_m[1], t.pos_m[2]);
-      dummy.rotation.set(0, THREE.MathUtils.degToRad(t.yaw_deg), 0);
-      dummy.scale.setScalar(t.scale || 1);
-      dummy.updateMatrix();
-      im.setMatrixAt(i, dummy.matrix);
-    });
-    im.instanceMatrix.needsUpdate = true;
-    scene.add(im);
+    const lodKey = state.bundle.style === "volcanic" ? "lod0" : "lod2";
+    const names = (group.meshes && group.meshes[lodKey]) || [];
+    for (const meshName of names) {
+      const src = byName.get(meshName);
+      if (!src || !group.transforms) continue;
+      const mat = materialFor(src);
+      const im = new THREE.InstancedMesh(src.geometry, mat, group.transforms.length);
+      group.transforms.forEach((t, i) => {
+        dummy.position.set(t.pos_m[0], t.pos_m[1], t.pos_m[2]);
+        dummy.rotation.set(0, THREE.MathUtils.degToRad(t.yaw_deg), 0);
+        dummy.scale.setScalar(t.scale || 1);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = src.castShadow;
+      im.receiveShadow = src.receiveShadow;
+      scene.add(im);
+    }
   }
 }
 
@@ -1138,21 +1173,23 @@ function syncMesh(p, dt) {
 }
 
 function updateCamera(dt) {
-  camOffset.copy(springOffset(CAM_PITCH, CAM_YAW, frameArm()));
-  const tx = state.focus.x;
-  const ty = state.focus.y;
-  const tz = state.focus.z;
-  const k = 1 - Math.exp(-CAM_LAG * dt);
-  lookAt.x += (tx - lookAt.x) * k;
-  lookAt.y += (ty - lookAt.y) * k;
-  lookAt.z += (tz - lookAt.z) * k;
+  const target = cameraTarget();
+  const want = frameArm(target.radius);
+  if (camArm <= 0) camArm = want;
+  const kLook = 1 - Math.exp(-CAM_LAG * dt);
+  const kArm = 1 - Math.exp(-CAM_ZOOM * dt);
+  camArm += (want - camArm) * kArm;
+  camOffset.copy(springOffset(CAM_PITCH, CAM_YAW, camArm));
+  lookAt.x += (target.x - lookAt.x) * kLook;
+  lookAt.y += (target.y - lookAt.y) * kLook;
+  lookAt.z += (target.z - lookAt.z) * kLook;
   desiredCam.copy(lookAt).add(camOffset);
   if (state.shake > 0) {
     state.shake -= dt;
     const s = Math.max(0, state.shake / 0.14);
     desiredCam.addScaledVector(state.shakeDir, s);
   }
-  camPos.lerp(desiredCam, k);
+  camPos.lerp(desiredCam, kLook);
   camera.position.copy(camPos);
   camera.lookAt(lookAt);
 }
@@ -1266,7 +1303,8 @@ function loop(now) {
   });
   updateCamera(Math.max(dt, 0.001));
   if (state.phase === "countdown" || state.phase === "playing" || state.phase === "roundover") drawHud();
-  renderer.render(scene, camera);
+  if (volcanicOn()) renderVolcanic(lookAt);
+  else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
 
@@ -1296,7 +1334,8 @@ window.advanceTime = (ms) => {
     if (state.phase === "playing") step(1 / 60);
   }
   for (const p of state.players) syncMesh(p, 1 / 60);
-  renderer.render(scene, camera);
+  if (volcanicOn()) renderVolcanic(lookAt);
+  else renderer.render(scene, camera);
 };
 
 canvas.addEventListener("pointerdown", (e) => {

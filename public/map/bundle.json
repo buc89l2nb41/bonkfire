@@ -2,9 +2,9 @@
  "format": "mapsmith-bundle",
  "version": 1,
  "name": "caldera",
- "sceneHash": "ad065a97",
+ "sceneHash": "6f2fd2fb",
  "profile": "bonkfire",
- "style": "toon-warm",
+ "style": "volcanic",
  "units": "m",
  "axes": {
   "up": "+Y",
@@ -16,17 +16,17 @@
    {
     "file": "map_lod0.glb",
     "cell_m": 0,
-    "tris": 72164
+    "tris": 74404
    },
    {
     "file": "map_lod1.glb",
     "cell_m": 1.2,
-    "tris": 68590
+    "tris": 69398
    },
    {
     "file": "map_lod2.glb",
     "cell_m": 3,
-    "tris": 42839
+    "tris": 43119
    }
   ],
   "textures": [],
@@ -89,9 +89,9 @@
     "crater"
    ],
    "trisPerLod": [
-    320,
-    176,
-    104
+    2560,
+    984,
+    384
    ]
   },
   {
@@ -378,7 +378,7 @@
    "asset": "rim_rock",
    "gen": "rock",
    "variant": 4,
-   "count": 10,
+   "count": 9,
    "meshes": 1
   },
   {
@@ -435,7 +435,7 @@
   {
    "name": "collision:walk",
    "role": "walk",
-   "tris": 12472,
+   "tris": 14712,
    "use": "보이지 않음, 충돌만. 엔진에서 복잡한 충돌을 단순 충돌로 사용"
   },
   {
@@ -447,8 +447,8 @@
  ],
  "materials": {
   "ash": {
-   "color": "#6e5560",
-   "kind": "toon",
+   "color": "#4a3c40",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.1875,
@@ -456,8 +456,8 @@
    ]
   },
   "beam": {
-   "color": "#6a4426",
-   "kind": "toon",
+   "color": "#6a4a30",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.3125,
@@ -465,8 +465,8 @@
    ]
   },
   "char": {
-   "color": "#2e2220",
-   "kind": "toon",
+   "color": "#4a3a34",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.4375,
@@ -474,8 +474,8 @@
    ]
   },
   "cliff": {
-   "color": "#4b3a3a",
-   "kind": "toon",
+   "color": "#5a4a46",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.5625,
@@ -483,13 +483,13 @@
    ]
   },
   "crater": {
-   "color": "#4a3333",
-   "kind": "toon",
+   "color": "#4a3430",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": null
   },
   "ember": {
-   "color": "#ff6a2a",
+   "color": "#ff7a30",
    "kind": "glow",
    "glow": true,
    "paletteUV": [
@@ -498,13 +498,13 @@
    ]
   },
   "lava": {
-   "color": "#ff8a25",
-   "kind": "glow",
+   "color": "#ff7a20",
+   "kind": "lavaFlow",
    "glow": true,
    "paletteUV": null
   },
   "lavaGlow": {
-   "color": "#ffa040",
+   "color": "#ffb050",
    "kind": "glow",
    "glow": true,
    "paletteUV": [
@@ -513,8 +513,8 @@
    ]
   },
   "ledge": {
-   "color": "#7d6c62",
-   "kind": "toon",
+   "color": "#c8b8ac",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.9375,
@@ -522,8 +522,8 @@
    ]
   },
   "plank": {
-   "color": "#9a6a3e",
-   "kind": "toon",
+   "color": "#a07850",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.0625,
@@ -532,13 +532,13 @@
   },
   "rimAsh": {
    "color": "#8a7a6e",
-   "kind": "toon",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": null
   },
   "rock": {
-   "color": "#5e4e4a",
-   "kind": "toon",
+   "color": "#9a8a84",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.1875,
@@ -546,8 +546,8 @@
    ]
   },
   "stone": {
-   "color": "#6e605a",
-   "kind": "toon",
+   "color": "#a89890",
+   "kind": "pbr",
    "glow": false,
    "paletteUV": [
     0.3125,
@@ -562,13 +562,13 @@
  "expect": {
   "staticMeshes": 12,
   "instanceGroups": 8,
-  "instances": 66,
+  "instances": 65,
   "trisPerLodStatic": [
-   72164,
-   68590,
-   42839
+   74404,
+   69398,
+   43119
   ],
-  "collisionTris": 16590,
+  "collisionTris": 18830,
   "staticBounds_m": {
    "min": [
     -219.933,
