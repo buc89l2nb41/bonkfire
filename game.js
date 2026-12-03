@@ -111,6 +111,7 @@ const state = {
   shake: 0,
   shakeDir: new THREE.Vector3(),
   freeze: 0,
+  watch: -1,
 };
 
 const loader = new GLTFLoader();
@@ -125,13 +126,24 @@ function frameArm(radius) {
   return radius * 1.08 * Math.max(byNear, bySide);
 }
 
+// 카메라가 따라가는 장작. 내가 살아 있으면 나, 죽었으면 클릭해서 고른 장작이다.
+function viewed() {
+  const left = alive();
+  return left.find((q) => q.scheme === "mouse") || left.find((q) => q.id === state.watch) || left[0];
+}
+
+function watchNext() {
+  const left = alive();
+  if (left.length) state.watch = left[(left.indexOf(viewed()) + 1) % left.length].id;
+}
+
 function cameraTarget() {
   const inGame = state.phase === "countdown" || state.phase === "playing" || state.phase === "roundover";
   if (!inGame) {
     return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
   }
   const left = alive();
-  const p = left.find((q) => q.scheme === "mouse") || left[0];
+  const p = viewed();
   if (!p) return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
   if (state.phase === "roundover") return { x: p.x, y: p.y + 0.4, z: p.z, radius: 4.5 };
   // 가까운 상대 쪽으로 조금 당기고 물러난다.
@@ -189,7 +201,7 @@ function show(html, interactive) {
 }
 
 function hudShell() {
-  return `<div id="marks"></div><div id="count"></div><div id="banner">용암이 넘친다!</div><div id="bars"></div>`;
+  return `<div id="marks"></div><div id="count"></div><div id="banner">용암이 넘친다!</div><div id="watch"></div><div id="bars"></div>`;
 }
 
 async function loadMap() {
@@ -590,7 +602,8 @@ function alive() {
 function endRound(winner, reason) {
   if (state.phase === "roundover") return;
   if (isHost()) send({ t: "over", w: winner ? winner.id : -1, r: reason });
-  net.match = false;
+  // 결과를 보는 사람이 대기실 인원으로 잡히지 않게 나갔다가, 대기실로 갈 때 다시 들어간다.
+  leave();
   state.phase = "roundover";
   state.winnerId = winner ? winner.id : -1;
   state.endReason = reason;
@@ -1808,6 +1821,10 @@ function drawHud() {
     banner.classList.toggle("on", spill);
     if (spill) sound.flood();
   }
+  const seen = state.phase === "playing" && viewed();
+  const watching = seen && seen.scheme !== "mouse" ? `${seen.name} 보는 중 · 클릭하면 다음 장작` : "";
+  const watch = document.getElementById("watch");
+  if (watch.textContent !== watching) watch.textContent = watching;
   if (bars.children.length !== state.players.length) {
     bars.innerHTML = state.players
       .map((p) => `<div class="bar" style="--c:${p.color}"><span class="mug"></span><b>${p.name}</b><u><i></i></u></div>`)
@@ -1831,10 +1848,10 @@ function drawHud() {
       .map((p) => `${p.name} · ${p.eliminated ? { fell: "떨어짐", burn: "불에 탐", left: "나감" }[p.reason] : "남음"}`)
       .join(" &nbsp; ");
     show(
-      `${hudShell()}<div class="panel result"><h1 class="end-title">${title}</h1><p class="sub">${sub}</p><p class="help">${lines}</p><div class="actions"><button class="primary" id="back" type="button">${net.id ? "대기실로" : "메뉴로"}</button></div></div>`,
+      `${hudShell()}<div class="panel result"><h1 class="end-title">${title}</h1><p class="sub">${sub}</p><p class="help">${lines}</p><div class="actions"><button class="primary" id="back" type="button">${state.online ? "대기실로" : "메뉴로"}</button></div></div>`,
       true
     );
-    document.getElementById("back").onclick = () => (net.id ? openLobby() : openMenu());
+    document.getElementById("back").onclick = () => (state.online ? goOnline() : openMenu());
     drawHud();
   }
 }
@@ -1962,13 +1979,14 @@ function openMenu() {
 
 // ids는 온라인 참가자 번호다. 모두 같은 순서로 앉아야 자리와 색이 맞는다.
 function startMatch(kind, ids = [0]) {
-  net.match = kind === "online";
+  net.match = state.online = kind === "online";
   const count = kind === "bots1" ? 2 : net.match && !net.bots ? ids.length : 4;
   for (const p of state.players) {
     p.mesh.removeFromParent();
     p.ring.removeFromParent();
   }
   state.players = [];
+  state.watch = -1;
   state.freeze = 0;
   const spots = spawns();
   for (let i = 0; i < count; i++) {
@@ -2072,7 +2090,8 @@ canvas.addEventListener("pointerdown", (e) => {
   mouse.down = true;
   if (state.phase !== "playing" && state.phase !== "countdown") return;
   const p = state.players.find((q) => q.scheme === "mouse");
-  if (p) startHold(p);
+  if (p && p.eliminated) watchNext();
+  else if (p) startHold(p);
 });
 canvas.addEventListener("pointermove", (e) => {
   mouse.x = e.clientX;

@@ -288,6 +288,23 @@ button:focus-visible {
   pointer-events: none;
 }
 
+#watch {
+  position: absolute;
+  left: 50%;
+  top: 18px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  background: #fff8ea;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+#watch:empty { display: none; }
+
 #count { font-size: clamp(96px, 18vw, 148px); line-height: 1; }
 #count:empty { display: none; }
 
