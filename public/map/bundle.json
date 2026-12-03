@@ -37,7 +37,11 @@
   "palette": "palette.png",
   "markers": "markers.json",
   "scene": "scene.json",
-  "report": "bake.json"
+  "report": "bake.json",
+  "look": {
+   "code": "look.js",
+   "values": "look.json"
+  }
  },
  "statics": [
   {

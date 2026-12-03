@@ -5,7 +5,7 @@ import { buildTerrain, floorUnder, bodyBlocked, pushFromWalls } from "./terrain.
 import { net, connect, leave, send, isHost, mine, sendState, receiveState, sampleState } from "./online.js";
 import { guideCards } from "./guide.js";
 import { setupParticles, burst, tickParticles, wakeSound, toggleMute, sound } from "./juice.js";
-import { setupVolcanic, volcanicMaterial, addLavaLook, makeLavaSheet, SHEET_FLAT, resizeVolcanic, renderVolcanic, tuneResolution, volcanicOn } from "./volcanic.js";
+import { setupLook, makeLavaSheet, SHEET_FLAT, resizeLook, renderLook, tuneResolution, lookOn } from "./maplook.js";
 
 const bootStatus = document.getElementById("boot-status");
 if (bootStatus) bootStatus.textContent = "엔진은 켜졌습니다. 맵을 확인합니다.";
@@ -114,6 +114,7 @@ const state = {
   winnerId: -1,
   endReason: "",
   bundle: null,
+  look: null,
   markers: [],
   lava: null,
   terrain: new Map(),
@@ -199,7 +200,7 @@ function resize() {
   camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
-  resizeVolcanic();
+  resizeLook();
 }
 
 function clamp(v, a, b) {
@@ -245,9 +246,8 @@ async function loadMap() {
   try {
   state.bundle = bundle;
   const base = "/map/";
-  const volcanic = bundle.style === "volcanic";
-  if (volcanic) setupVolcanic(renderer, scene, camera, { hemi, sun });
-  const lod = volcanic ? bundle.files.lods[0] : bundle.files.lods[2];
+  if (bundle.files.look) state.look = await setupLook(base, bundle.files.look, renderer, scene, camera, { hemi, sun });
+  const lod = state.look ? bundle.files.lods[0] : bundle.files.lods[2];
   const [visual, props, collision, palette, markerRes] = await Promise.all([
     loader.loadAsync(base + lod.file),
     loader.loadAsync(base + bundle.files.props),
@@ -263,7 +263,7 @@ async function loadMap() {
   state.markers = markerRes.markers || [];
   state.lava = state.markers.find((m) => m.name === "lava_surface") || null;
   if (state.lava) {
-    if (volcanic) addLavaLook(scene, lavaLight, state.lava);
+    if (state.look) state.look.addLava(state.lava, { light: lavaLight });
     else lavaLight.position.set(state.lava.pos_m[0], state.lava.pos_m[1] + 1.5, state.lava.pos_m[2]);
     state.focus.set(state.lava.pos_m[0], 3, state.lava.pos_m[2]);
     // 다리를 받치는 기둥은 속이 비어 있다. 안에 갇히지 않게 속까지 찬 기둥으로 친다.
@@ -310,7 +310,6 @@ function materialFor(mesh) {
   const matName = String(raw).includes(":") ? (String(raw).split(":")[1] || "").replace(/#\d+/, "") : String(raw);
   const spec = (state.bundle.materials && state.bundle.materials[matName]) || {};
   const hasUv = !!geo.getAttribute("uv");
-  if (state.bundle.style === "volcanic") return volcanicMaterial(renderer, mesh, matName);
   const mat = new THREE.MeshToonMaterial({
     color: hasUv ? 0xffffff : new THREE.Color(spec.color || "#c8b8a4"),
     map: hasUv ? state.palette : null,
@@ -327,14 +326,15 @@ function materialFor(mesh) {
 }
 
 function styleTree(root) {
-  const volcanic = state.bundle.style === "volcanic";
+  if (state.look) {
+    state.look.dressAll(root);
+    return;
+  }
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     obj.material = materialFor(obj);
-    if (!volcanic) {
-      obj.castShadow = false;
-      obj.receiveShadow = false;
-    }
+    obj.castShadow = false;
+    obj.receiveShadow = false;
   });
 }
 
@@ -347,13 +347,12 @@ function placeProps(propRoot, data) {
   });
   const dummy = new THREE.Object3D();
   for (const group of data.instances || []) {
-    const lodKey = state.bundle.style === "volcanic" ? "lod0" : "lod2";
+    const lodKey = state.look ? "lod0" : "lod2";
     const names = (group.meshes && group.meshes[lodKey]) || [];
     for (const meshName of names) {
       const src = byName.get(meshName);
       if (!src || !group.transforms) continue;
-      const mat = materialFor(src);
-      const im = new THREE.InstancedMesh(src.geometry, mat, group.transforms.length);
+      const im = new THREE.InstancedMesh(src.geometry, state.look ? undefined : materialFor(src), group.transforms.length);
       group.transforms.forEach((t, i) => {
         dummy.position.set(t.pos_m[0], t.pos_m[1], t.pos_m[2]);
         dummy.rotation.set(0, THREE.MathUtils.degToRad(t.yaw_deg), 0);
@@ -362,8 +361,8 @@ function placeProps(propRoot, data) {
         im.setMatrixAt(i, dummy.matrix);
       });
       im.instanceMatrix.needsUpdate = true;
-      im.castShadow = src.castShadow;
-      im.receiveShadow = src.receiveShadow;
+      im.userData = src.userData;
+      if (state.look) state.look.dressBaked(im);
       scene.add(im);
       // 굽기 파일의 충돌에는 바위가 없어서, 보이는 크기로 기둥을 세운다.
       if (meshName.startsWith("rim_rock")) {
@@ -1158,7 +1157,7 @@ function resetHazards() {
 
 // 경기 중에 처음 나오는 것들을 로딩 때 한 번 그려 둔다. 처음 그리는 순간에 화면이 멈칫하기 때문이다.
 function warmUp() {
-  if (!state.lava || !flood.sheet || !volcanicOn()) return;
+  if (!state.lava || !flood.sheet || !lookOn()) return;
   const at = new THREE.Vector3(...state.lava.pos_m);
   spawnBlob(at);
   const b = blobs[blobs.length - 1];
@@ -1171,7 +1170,7 @@ function warmUp() {
   for (const root of [b.magma, b.mark, b.fire, card]) {
     root.traverse((o) => { o.visible = true; o.frustumCulled = false; });
   }
-  renderVolcanic(lookAt);
+  renderLook(lookAt);
   card.removeFromParent();
   clearBlobs();
   tickFlood();
@@ -2197,7 +2196,7 @@ function loop(now) {
   });
   updateCamera(Math.max(dt, 0.001));
   if (state.phase === "countdown" || state.phase === "playing" || state.phase === "roundover") drawHud();
-  if (volcanicOn()) renderVolcanic(lookAt);
+  if (lookOn()) renderLook(lookAt);
   else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
@@ -2230,7 +2229,7 @@ window.advanceTime = (ms) => {
     if (state.phase === "playing") step(1 / 60);
   }
   for (const p of state.players) syncMesh(p, 1 / 60);
-  if (volcanicOn()) renderVolcanic(lookAt);
+  if (lookOn()) renderLook(lookAt);
   else renderer.render(scene, camera);
 };
 

@@ -1,0 +1,271 @@
+{
+ "style": "volcanic",
+ "changed": [],
+ "label": "화산 · 고품질 (질감 · 흐르는 용암 · 빛 번짐)",
+ "render": "pbr",
+ "skyMode": "gradient",
+ "bands": [
+  0.5,
+  0.78,
+  1
+ ],
+ "outline": {
+  "color": "#000000",
+  "width": 0
+ },
+ "sky": [
+  "#b8482a",
+  "#5a1e2a",
+  "#140c18"
+ ],
+ "exposure": 0.8,
+ "envIntensity": 0.35,
+ "shadowExtent": 70,
+ "fog": {
+  "color": "#3e1c22",
+  "near": 70,
+  "far": 380
+ },
+ "light": {
+  "sun": "#ffc89a",
+  "sunIntensity": 2.4,
+  "sunDir": [
+   -60,
+   38,
+   30
+  ],
+  "hemiSky": "#d87a5a",
+  "hemiGround": "#1e0e10",
+  "hemiIntensity": 0.4
+ },
+ "bloom": {
+  "strength": 0.6,
+  "radius": 0.5,
+  "threshold": 1
+ },
+ "lavaLight": 2.2,
+ "embers": 260,
+ "materials": {
+  "rimAsh": {
+   "color": "#ffffff",
+   "kind": "pbr",
+   "tex": "ash",
+   "tile": 2.5,
+   "rough": 1,
+   "vcol": true,
+   "plain": "#8a7a6e"
+  },
+  "crater": {
+   "color": "#c8a898",
+   "kind": "pbr",
+   "tex": "scoria",
+   "tile": 2,
+   "rough": 0.95,
+   "vcol": true,
+   "vbright": 1.6,
+   "plain": "#4a3430"
+  },
+  "cliff": {
+   "color": "#ffffff",
+   "kind": "pbr",
+   "tex": "basalt",
+   "tile": 5,
+   "rough": 0.9,
+   "vcol": true,
+   "plain": "#5a4a46"
+  },
+  "ledge": {
+   "color": "#c8b8ac",
+   "kind": "pbr",
+   "tex": "basalt",
+   "tile": 2.5,
+   "rough": 0.9
+  },
+  "rock": {
+   "color": "#9a8a84",
+   "kind": "pbr",
+   "tex": "basalt",
+   "tile": 1.6,
+   "rough": 0.85
+  },
+  "stone": {
+   "color": "#a89890",
+   "kind": "pbr",
+   "tex": "basalt",
+   "tile": 1.6,
+   "rough": 0.9
+  },
+  "lava": {
+   "color": "#ff7a20",
+   "kind": "lavaFlow"
+  },
+  "lavaGlow": {
+   "color": "#ffb050",
+   "kind": "glow",
+   "glow": 4
+  },
+  "ember": {
+   "color": "#ff7a30",
+   "kind": "glow",
+   "glow": 5
+  },
+  "crystal": {
+   "color": "#ffa060",
+   "kind": "glow",
+   "glow": 3
+  },
+  "plank": {
+   "color": "#a07850",
+   "kind": "pbr",
+   "tex": "bark",
+   "tile": 2,
+   "rough": 0.85
+  },
+  "beam": {
+   "color": "#6a4a30",
+   "kind": "pbr",
+   "tex": "bark",
+   "tile": 2,
+   "rough": 0.9
+  },
+  "rope": {
+   "color": "#7a5a3a",
+   "kind": "pbr",
+   "rough": 0.9
+  },
+  "ref": {
+   "color": "#c09060",
+   "kind": "pbr",
+   "tex": "bark",
+   "tile": 1,
+   "rough": 0.8
+  },
+  "char": {
+   "color": "#4a3a34",
+   "kind": "pbr",
+   "tex": "bark",
+   "tile": 1,
+   "rough": 0.95
+  },
+  "trunk": {
+   "color": "#6a5040",
+   "kind": "pbr",
+   "tex": "bark",
+   "tile": 1.2,
+   "rough": 0.95
+  },
+  "bark": {
+   "color": "#6a5040",
+   "kind": "pbr",
+   "tex": "bark",
+   "tile": 1.2,
+   "rough": 0.95
+  },
+  "woodEnd": {
+   "color": "#b08050",
+   "kind": "pbr",
+   "tex": "bark",
+   "tile": 0.5,
+   "rough": 0.9
+  },
+  "ash": {
+   "color": "#4a3c40",
+   "kind": "pbr",
+   "rough": 1
+  },
+  "leaf": {
+   "color": "#8a9a60",
+   "kind": "pbr",
+   "tex": "leaf",
+   "tile": 1.6,
+   "rough": 0.85
+  },
+  "needle": {
+   "color": "#4a6048",
+   "kind": "pbr",
+   "tex": "leaf",
+   "tile": 1.2,
+   "rough": 0.9
+  },
+  "grass": {
+   "color": "#a0a070",
+   "kind": "pbr",
+   "tex": "grass",
+   "tile": 3,
+   "rough": 0.95
+  },
+  "grassBlade": {
+   "color": "#a8a878",
+   "kind": "pbr",
+   "tex": "grass",
+   "tile": 0.6,
+   "rough": 0.9
+  },
+  "leafCard": {
+   "color": "#c8c8a0",
+   "kind": "pbr",
+   "tex": "leafCard",
+   "rough": 0.8
+  },
+  "path": {
+   "color": "#b0a090",
+   "kind": "pbr",
+   "tex": "ash",
+   "tile": 2,
+   "rough": 1
+  },
+  "pathDark": {
+   "color": "#80705f",
+   "kind": "pbr",
+   "tex": "soil",
+   "tile": 2,
+   "rough": 1
+  },
+  "flowerPink": {
+   "color": "#c8466c",
+   "kind": "pbr",
+   "rough": 0.7
+  },
+  "flowerYellow": {
+   "color": "#e0b428",
+   "kind": "pbr",
+   "rough": 0.7
+  },
+  "bushLeaf": {
+   "color": "#8a9a68",
+   "kind": "pbr",
+   "tex": "leaf",
+   "tile": 1.2,
+   "rough": 0.85
+  },
+  "lamp": {
+   "color": "#ffffff",
+   "kind": "pbr",
+   "tex": "metal",
+   "tile": 1,
+   "rough": 0.45,
+   "metal": 0.7
+  },
+  "lampGlow": {
+   "color": "#fff2c8",
+   "kind": "glow",
+   "glow": 3
+  },
+  "building": {
+   "color": "#c0b8b0",
+   "kind": "pbr",
+   "tex": "facade",
+   "tile": 48,
+   "rough": 0.6,
+   "metal": 0.1
+  },
+  "buildingDark": {
+   "color": "#8a8078",
+   "kind": "pbr",
+   "tex": "facade",
+   "tile": 48,
+   "rough": 0.6,
+   "metal": 0.1
+  }
+ }
+}
