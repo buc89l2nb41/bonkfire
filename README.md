@@ -32,6 +32,41 @@ npx vercel
 
 이미 연결한 프로젝트에 다시 올릴 때는 `npx vercel --prod` 입니다. Git 저장소를 Vercel에 연결해도 됩니다. 빌드 명령은 `npm run build`, 출력 폴더는 `dist` 입니다.
 
+## 온라인 대전
+
+최대 4명이 한 방에서 하고, 빈자리는 봇이 채웁니다. 각자 자기 장작을 계산하고 `server/`는 소식만 전합니다. 봇과 용암 덩어리와 승패는 먼저 들어온 사람의 브라우저가 맡고, 나가면 다음 사람이 이어받습니다.
+
+이 PC에서 해 보기 (창 두 개로 `npm run dev` 주소를 엽니다):
+
+```powershell
+npm.cmd install --prefix server
+node server/index.js
+```
+
+GrowRoll과 같은 오라클 서버에 올리기 (서버에 SSH로 들어가서, 처음 한 번):
+
+```bash
+git clone --depth 1 https://github.com/buc89l2nb41/bonkfire.git ~/bonkfire
+cd ~/bonkfire
+docker build -t bonkfire-server server
+docker run -d --name bonkfire --restart unless-stopped -p 127.0.0.1:8081:8081 bonkfire-server
+
+# 터널에 주소 추가
+sudo sed -i 's|^  - service: http_status:404|  - hostname: bonkfire.testadd.party\n    service: http://localhost:8081\n&|' /etc/cloudflared/config.yml
+cloudflared tunnel route dns growroll bonkfire.testadd.party
+sudo systemctl restart cloudflared
+```
+
+서버 코드를 고친 뒤:
+
+```bash
+cd ~/bonkfire && git pull && docker build -t bonkfire-server server
+docker rm -f bonkfire
+docker run -d --name bonkfire --restart unless-stopped -p 127.0.0.1:8081:8081 bonkfire-server
+```
+
+배포한 게임은 `online.js`에 적힌 `wss://bonkfire.testadd.party`로 접속합니다. Vercel 환경변수는 필요 없습니다.
+
 ## 조작
 
 - 마우스 왼쪽을 누른 채: 커서 쪽으로 걷기

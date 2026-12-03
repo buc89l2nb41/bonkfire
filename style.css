@@ -181,6 +181,7 @@ button.primary {
     var(--yellow);
 }
 
+button:disabled { opacity: 0.5; pointer-events: none; }
 button:hover { transform: translate(-1px, -2px); box-shadow: 6px 7px 0 var(--ink); }
 button:active { transform: translate(4px, 4px); box-shadow: 0 0 0 var(--ink); }
 button:focus-visible {

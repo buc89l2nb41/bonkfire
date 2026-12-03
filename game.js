@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { LOG_HEIGHT, loadLog, makeLogBody, setFace } from "./log.js";
 import { buildTerrain, floorUnder, bodyBlocked, pushFromWalls } from "./terrain.js";
+import { net, connect, leave, send, isHost, mine, sendState, receiveState, sampleState } from "./online.js";
 import { setupParticles, burst, tickParticles, wakeSound, toggleMute, sound } from "./juice.js";
 import { setupVolcanic, volcanicMaterial, addLavaLook, makeLavaSheet, SHEET_FLAT, resizeVolcanic, renderVolcanic, volcanicOn } from "./volcanic.js";
 
@@ -532,6 +533,8 @@ function makePlayer(index, scheme, name, spawn) {
     deathT: 0,
     wobble: 0,
     smugT: 0,
+    owner: 0,
+    snaps: [],
     ring: makeRing(LOOKS[index % LOOKS.length]),
     mesh,
   };
@@ -584,6 +587,8 @@ function alive() {
 
 function endRound(winner, reason) {
   if (state.phase === "roundover") return;
+  if (isHost()) send({ t: "over", w: winner ? winner.id : -1, r: reason });
+  net.match = false;
   state.phase = "roundover";
   state.winnerId = winner ? winner.id : -1;
   state.endReason = reason;
@@ -608,8 +613,10 @@ function endRound(winner, reason) {
   winner.yaw = THREE.MathUtils.degToRad(CAM_YAW + 180);
 }
 
-function eliminate(p, reason) {
-  if (p.eliminated || state.phase !== "playing") return;
+// 온라인에서는 장작의 주인만 탈락을 정하고, 나머지는 소식(told)을 받아 따른다.
+function eliminate(p, reason, told = false) {
+  if (p.eliminated || state.phase !== "playing" || !(told || mine(p))) return;
+  if (!told) send({ t: "out", id: p.id, r: reason });
   p.eliminated = true;
   p.reason = reason;
   p.holding = false;
@@ -624,7 +631,7 @@ function eliminate(p, reason) {
 }
 
 function checkWin() {
-  if (state.phase !== "playing") return;
+  if (state.phase !== "playing" || !isHost()) return;
   const left = alive();
   if (left.length <= 1) endRound(left[0] || null, left.length === 1 ? "last" : "none");
 }
@@ -955,9 +962,10 @@ function spawnCard(p, power) {
   state.cards.push({ sprite, age: 0, rest });
 }
 
-function applyHit(att, vic) {
+function applyHit(att, vic, told = false) {
   if (att.hitIds[vic.id] || vic.eliminated) return;
   att.hitIds[vic.id] = true;
+  if (!told) send({ t: "hit", a: att.id, v: vic.id, p: att.power, x: att.fwdX, z: att.fwdZ });
   const kb = lerp(8, 18, att.power);
   vic.vx = att.fwdX * kb;
   vic.vz = att.fwdZ * kb;
@@ -969,7 +977,7 @@ function applyHit(att, vic) {
   spawnCard(vic, att.power);
   punch(att.power, att.fwdX, att.fwdZ);
   // 맞는 순간 아주 짧게 멈춘다. 멀리 있는 봇끼리의 싸움으로는 멈추지 않는다.
-  if (att.scheme !== "bot" || vic.scheme !== "bot") state.freeze = lerp(0.04, 0.11, att.power);
+  if (att.scheme === "mouse" || vic.scheme === "mouse") state.freeze = lerp(0.04, 0.11, att.power);
   vic.wobble = 1;
   att.smugT = 1.3;
   sound.bonk(att.power);
@@ -1205,7 +1213,7 @@ function landBlob(b) {
   burst("spark", b.to.x, b.to.y + 0.4, b.to.z, 16);
   burst("dust", b.to.x, b.to.y + 0.3, b.to.z, 8);
   for (const p of state.players) {
-    if (p.eliminated || Math.abs(p.y - b.to.y) > 2.2) continue;
+    if (p.eliminated || !mine(p) || Math.abs(p.y - b.to.y) > 2.2) continue;
     const dx = p.x - b.to.x;
     const dz = p.z - b.to.z;
     if (Math.hypot(dx, dz) <= BLOB_RADIUS + RADIUS) lavaLaunch(p, dx, dz);
@@ -1214,10 +1222,11 @@ function landBlob(b) {
 
 function tickBlobs(dt) {
   if (!state.lava) return;
-  if (state.elapsed >= flood.nextBlob) {
+  if (isHost() && state.elapsed >= flood.nextBlob) {
     const to = pickBlobTarget();
     if (to) {
       spawnBlob(to);
+      send({ t: "blob", x: to.x, y: to.y, z: to.z });
       flood.nextBlob = state.elapsed + lerp(BLOB_SLOW, BLOB_FAST, clamp(state.elapsed / BLOB_RAMP, 0, 1));
     }
   }
@@ -1556,16 +1565,23 @@ function updateBot(p) {
 
 // 빠를수록 잘게 나눠 움직인다. 한 번에 20cm를 넘지 않아야 벽과 상대를 건너뛰지 않는다.
 function movePlayers(dt) {
+  for (const p of alive()) {
+    if (mine(p)) continue;
+    const was = p.bonkState;
+    sampleState(p, state.time);
+    p.floor = findFloor(p.x, p.z, p.y);
+    if (p.bonkState === "bonking" && was !== "bonking") sound.dash(nearness(p.x, p.z) * (0.4 + p.power * 0.6));
+  }
   let fast = 0;
   for (const p of alive()) fast = Math.max(fast, Math.hypot(p.vx, p.vz), Math.abs(p.vy), p.dashLock ? p.dashSpeed : 0);
   const n = clamp(Math.ceil((fast * dt) / 0.2), 1, 8);
   for (let k = 0; k < n; k++) {
     for (const p of state.players) {
-      if (!p.eliminated) p.floor = moveBody(p, dt / n);
+      if (!p.eliminated && mine(p)) p.floor = moveBody(p, dt / n);
     }
     separate();
     for (const p of state.players) {
-      if (p.bonkState !== "bonking" || p.eliminated) continue;
+      if (p.bonkState !== "bonking" || p.eliminated || !mine(p)) continue;
       for (const o of state.players) {
         if (o !== p && !o.eliminated && overlapHit(p, o)) applyHit(p, o);
       }
@@ -1576,7 +1592,7 @@ function movePlayers(dt) {
 function step(dt) {
   tickFlood();
   for (const p of state.players) {
-    if (p.eliminated) continue;
+    if (p.eliminated || !mine(p)) continue;
     if (p.holding) p.holdTime += dt;
     if (p.scheme === "bot") {
       p.thinkT -= dt;
@@ -1590,10 +1606,10 @@ function step(dt) {
     tickBonk(p, dt);
   }
   movePlayers(dt);
-  for (const p of state.players) finishDash(p, dt);
+  for (const p of state.players) if (mine(p)) finishDash(p, dt);
   tickBlobs(dt);
   for (const p of state.players) {
-    if (p.eliminated) continue;
+    if (p.eliminated || !mine(p)) continue;
     const floor = p.floor;
     // 용암을 밟으면 림 쪽으로 튕긴다.
     if (!p.airborne && onLava(p, floor)) {
@@ -1771,15 +1787,74 @@ function drawHud() {
       .map((p) => `${p.name} · ${p.eliminated ? (p.reason === "fell" ? "떨어짐" : "불에 탐") : "남음"}`)
       .join(" &nbsp; ");
     show(
-      `${hudShell()}<div class="panel result"><h1 class="end-title">${title}</h1><p class="sub">${sub}</p><p class="help">${lines}</p><div class="actions"><button class="primary" id="back" type="button">메뉴로</button></div></div>`,
+      `${hudShell()}<div class="panel result"><h1 class="end-title">${title}</h1><p class="sub">${sub}</p><p class="help">${lines}</p><div class="actions"><button class="primary" id="back" type="button">${net.id ? "대기실로" : "메뉴로"}</button></div></div>`,
       true
     );
-    document.getElementById("back").onclick = () => openMenu();
+    document.getElementById("back").onclick = () => (net.id ? openLobby() : openMenu());
     drawHud();
   }
 }
 
+function openLobby(problem = "") {
+  state.phase = "lobby";
+  resetHazards();
+  const count = net.ids.length;
+  const text = problem || (!net.id ? "서버에 연결하는 중입니다."
+    : net.playing ? "경기 중입니다. 끝나면 함께 할 수 있습니다."
+    : count < 2 ? "혼자 있습니다. 한 명 더 들어오면 시작할 수 있습니다."
+    : `${count}명이 모였습니다. 빈자리는 봇이 채웁니다.`);
+  show(
+    `${hudShell()}<div class="panel menu">
+      <p class="kicker">온라인 대전</p>
+      <h1>BONKFIRE</h1>
+      <p class="sub">${text}</p>
+      <div class="actions">
+        ${problem ? `<button class="primary" id="retry" type="button">다시 연결</button>`
+          : `<button class="primary" id="go" type="button" ${count < 2 || net.playing ? "disabled" : ""}>시작</button>`}
+        <button id="back" type="button">메뉴로</button>
+      </div>
+    </div>`,
+    true
+  );
+  document.getElementById("back").onclick = () => openMenu();
+  if (problem) document.getElementById("retry").onclick = () => goOnline();
+  else document.getElementById("go").onclick = () => send({ t: "start" });
+}
+
+function goOnline() {
+  connect(onNet, (full) => openLobby(full ? "방이 가득 찼습니다(최대 4명)." : "서버에 연결하지 못했습니다."));
+  openLobby();
+}
+
+function onNet(msg) {
+  const playing = state.phase === "playing";
+  if (msg.t === "room" && state.phase === "lobby") openLobby();
+  else if (msg.t === "start") startMatch("online", msg.ids);
+  else if (!net.match) return;
+  else if (msg.t === "s") {
+    receiveState(state.players, msg.p);
+    // 시작과 용암 시간은 방장에게 맞춘다.
+    if (msg.e > 0 && state.phase === "countdown") state.countdown = 0;
+    if (msg.e > 0 && playing && Math.abs(msg.e - state.elapsed) > 0.3) state.elapsed = msg.e;
+  } else if (msg.t === "hit" && playing) {
+    const att = state.players[msg.a];
+    Object.assign(att, { power: msg.p, fwdX: msg.x, fwdZ: msg.z, hitIds: {} });
+    applyHit(att, state.players[msg.v], true);
+  } else if (msg.t === "blob" && playing) spawnBlob(new THREE.Vector3(msg.x, msg.y, msg.z));
+  else if (msg.t === "out") eliminate(state.players[msg.id], msg.r, true);
+  else if (msg.t === "over") endRound(state.players[msg.w] || null, msg.r);
+  else if (msg.t === "left") {
+    if (msg.id === net.id) {
+      net.match = false;
+      openLobby();
+    }
+    // 나간 사람의 장작은 봇이 이어받는다.
+    for (const p of state.players) if (p.owner === msg.id) Object.assign(p, { owner: 0, scheme: "bot" });
+  }
+}
+
 function openMenu() {
+  leave();
   state.phase = "menu";
   resetHazards();
   show(
@@ -1790,6 +1865,7 @@ function openMenu() {
       <div class="actions">
         <button class="primary" type="button" data-kind="bots1">봇 1명과 시작</button>
         <button type="button" data-kind="bots3">봇 3명</button>
+        <button type="button" id="online">온라인 대전</button>
       </div>
       <dl class="how">
         <dt>마우스 누르기</dt><dd>커서 쪽으로 걷기</dd>
@@ -1802,11 +1878,13 @@ function openMenu() {
   overlay.querySelectorAll("button[data-kind]").forEach((btn) => {
     btn.onclick = () => startMatch(btn.dataset.kind);
   });
+  document.getElementById("online").onclick = () => goOnline();
 }
 
-function startMatch(kind) {
-  const count = kind === "bots3" ? 4 : 2;
-  const names = ["나", "봇", "봇 2", "봇 3"];
+// ids는 온라인 참가자 번호다. 모두 같은 순서로 앉아야 자리와 색이 맞는다.
+function startMatch(kind, ids = [0]) {
+  net.match = kind === "online";
+  const count = kind === "bots1" ? 2 : 4;
   for (const p of state.players) {
     p.mesh.removeFromParent();
     p.ring.removeFromParent();
@@ -1815,7 +1893,12 @@ function startMatch(kind) {
   state.freeze = 0;
   const spots = spawns();
   for (let i = 0; i < count; i++) {
-    state.players.push(makePlayer(i, i === 0 ? "mouse" : "bot",names[i], spots[i % spots.length]));
+    const human = i < ids.length;
+    const me = human && ids[i] === net.id;
+    const name = me ? "나" : human ? `상대 ${i + 1}` : `봇 ${i + 1 - ids.length}`;
+    const p = makePlayer(i, me ? "mouse" : human ? "net" : "bot", name, spots[i % spots.length]);
+    if (human) p.owner = ids[i];
+    state.players.push(p);
   }
   state.cards.forEach((c) => c.sprite.removeFromParent());
   state.cards = [];
@@ -1849,6 +1932,7 @@ function loop(now) {
     if (state.freeze > 0) state.freeze -= dt;
     else step(dt);
   }
+  sendState(state.players, state.phase === "playing" ? state.elapsed : 0, state.time);
   for (const p of state.players) syncMesh(p, dt);
   tickParticles(dt);
   tickFireMats();
