@@ -44,7 +44,9 @@ const FIRE_BURN = 10;
 // 용암에 맞았을 때 튕기는 속도, 솟는 속도, 더해지는 열
 const LAVA_PUSH = 11;
 const LAVA_LIFT = 5;
-const LAVA_BURN = 25;
+const LAVA_BURN = 20;
+const COOL_WEAK = 10;
+const COOL_STRONG = 20;
 const CAM_PITCH = -32;
 const CAM_YAW = -45;
 const CAM_FOV = 75;
@@ -670,7 +672,7 @@ function onLava(p, floor) {
 
 function burnRate(p, floor) {
   // 림이 다 잠기면 어디에 있어도 열기로 탄다. 그래서 판이 반드시 끝난다.
-  if (!onLava(p, floor)) return inFire(p) ? FIRE_BURN : flood.over >= 1 ? 8 : -10;
+  if (!onLava(p, floor)) return inFire(p) ? FIRE_BURN : flood.over >= 1 ? 8 : 0;
   const r = (state.lava && state.lava.radius_m) || 12.6;
   const d = Math.hypot(p.x - state.lava.pos_m[0], p.z - state.lava.pos_m[2]);
   return lerp(25, 8, clamp(d / r, 0, 1));
@@ -1011,6 +1013,8 @@ function applyHit(att, vic, told = false) {
   // 맞는 순간 아주 짧게 멈춘다. 멀리 있는 봇끼리의 싸움으로는 멈추지 않는다.
   if (att.scheme === "mouse" || vic.scheme === "mouse") state.freeze = lerp(0.04, 0.11, att.power);
   vic.wobble = 1;
+  // 게이지는 상대를 맞혀야만 줄어든다. 세게 맞힐수록 많이 준다.
+  if (mine(att)) att.burn = Math.max(0, att.burn - lerp(COOL_WEAK, COOL_STRONG, att.power));
   att.smugT = 1.3;
   sound.bonk(att.power);
   burst("chip", vic.x, vic.y + 1.1, vic.z, 6 + Math.round(att.power * 10), att.fwdX * 4, att.fwdZ * 4);
@@ -1530,7 +1534,7 @@ function decideBot(p) {
     p.forceWalk = true;
     return;
   }
-  p.wasFlee = lava || (p.burn > 50 && m < 19.5);
+  p.wasFlee = lava;
   if (p.wasFlee) {
     // 가장자리 근처에서는 바깥으로 뛰어내리지 않고 림을 따라 돈다.
     const edge = m > 20.5;
@@ -2004,6 +2008,7 @@ function openMenu() {
       <dl class="how">
         <dt>마우스 누르기</dt><dd>커서 쪽으로 걷기</dd>
         <dt>마우스 떼기</dt><dd>BONK! 길게 누르면 강타</dd>
+        <dt>불 게이지</dt><dd>BONK를 맞히면 줄어듦</dd>
         <dt>F / M</dt><dd>전체 화면 / 소리 끄기</dd>
       </dl>
     </div>`,
