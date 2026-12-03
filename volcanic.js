@@ -352,7 +352,8 @@ function makeCloudSky() {
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 32), mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -10;
+  // 땅 다음에 그려서 땅에 가린 하늘은 계산하지 않는다. 장작(1, 2)보다는 먼저다.
+  mesh.renderOrder = 0.5;
   return mesh;
 }
 
@@ -463,6 +464,9 @@ export function setupVolcanic(renderer, scene, camera, lights) {
     const ao = new GTAOPass(scene, camera, w, h);
     ao.updateGtaoMaterial({ radius: 1.2, distanceFallOff: 1, thickness: 1.5 });
     ao.blendIntensity = 0.9;
+    // 음영은 흐릿해서 절반 크기로 계산해도 티가 나지 않는다.
+    const fullSize = ao.setSize.bind(ao);
+    ao.setSize = (aw, ah) => fullSize(Math.ceil(aw / 2), Math.ceil(ah / 2));
     // 스프라이트는 법선이 없다. 그대로 두면 카드 크기만큼 검은 네모가 곱해진다.
     const hideFlat = ao.overrideVisibility.bind(ao);
     ao.overrideVisibility = function () {
@@ -543,10 +547,28 @@ export function addLavaLook(scene, lavaLight, marker) {
   scene.add(embers);
 }
 
+let scale = 1;
 export function resizeVolcanic() {
   if (!composer || !rendererRef) return;
+  scale = 1;
   composer.setPixelRatio(rendererRef.getPixelRatio());
   composer.setSize(window.innerWidth, window.innerHeight);
+}
+
+// 1초쯤 계속 55fps에 못 미치면 그리는 해상도를 한 단계 낮춘다. 창 크기가 바뀌면 처음부터 다시 본다.
+let frames = 0;
+let spent = 0;
+export function tuneResolution(ms) {
+  // 창을 내렸다 올리거나 잠깐 멈춘 프레임은 세지 않는다.
+  if (!composer || ms > 100) return;
+  frames++;
+  spent += ms;
+  if (spent < 1000) return;
+  if (spent / frames > 18.2 && scale > 0.6) {
+    scale *= 0.85;
+    composer.setPixelRatio(rendererRef.getPixelRatio() * scale);
+  }
+  frames = spent = 0;
 }
 
 export function renderVolcanic(look) {

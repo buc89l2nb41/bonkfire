@@ -4,7 +4,7 @@ import { LOG_HEIGHT, loadLog, makeLogBody, setFace } from "./log.js";
 import { buildTerrain, floorUnder, bodyBlocked, pushFromWalls } from "./terrain.js";
 import { net, connect, leave, send, isHost, mine, sendState, receiveState, sampleState } from "./online.js";
 import { setupParticles, burst, tickParticles, wakeSound, toggleMute, sound } from "./juice.js";
-import { setupVolcanic, volcanicMaterial, addLavaLook, makeLavaSheet, SHEET_FLAT, resizeVolcanic, renderVolcanic, volcanicOn } from "./volcanic.js";
+import { setupVolcanic, volcanicMaterial, addLavaLook, makeLavaSheet, SHEET_FLAT, resizeVolcanic, renderVolcanic, tuneResolution, volcanicOn } from "./volcanic.js";
 
 const bootStatus = document.getElementById("boot-status");
 if (bootStatus) bootStatus.textContent = "엔진은 켜졌습니다. 맵을 확인합니다.";
@@ -59,7 +59,7 @@ const LOOKS = ["#2fc8ff", "#b6ff2e", "#c77dff", "#fff275"];
 
 const canvas = document.getElementById("view");
 const overlay = document.getElementById("overlay");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: "high-performance" });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -515,6 +515,7 @@ function makePlayer(index, scheme, name, spawn) {
     dashSpeed: 7.5,
     dashLock: false,
     wasHit: false,
+    steer: false,
     recoilApplied: false,
     hitIds: {},
     incX: 0,
@@ -573,6 +574,7 @@ function placeAll() {
     p.holdTime = 0;
     p.dashLock = false;
     p.wasHit = false;
+    p.steer = false;
     p.recoilApplied = false;
     p.hitIds = {};
     p.power = 0;
@@ -657,12 +659,17 @@ function burnRate(p, floor) {
   return lerp(25, 8, clamp(d / r, 0, 1));
 }
 
+// 용암에 튕긴 동안에는 공중에서도 움직인다. BONK는 땅에서만 한다.
+function canMove(p) {
+  return (state.phase === "playing") && p.bonkState === "normal" && !p.eliminated && (!p.airborne || p.steer);
+}
+
 function canBonk(p) {
-  return (state.phase === "playing") && p.bonkState === "normal" && !p.eliminated && !p.airborne;
+  return canMove(p) && !p.airborne;
 }
 
 function startHold(p) {
-  if (!canBonk(p) || p.holding) return;
+  if (!canMove(p) || p.holding) return;
   p.holding = true;
   p.holdTime = 0;
 }
@@ -775,6 +782,7 @@ let bonkTex = null;
 let fireFlip = null;
 let smokeFlip = null;
 let fireMats = [];
+let smokeMaps = [];
 
 function loadBonkTex() {
   return texLoader.loadAsync("/fx/bonk-hit-bonk.png").then((tex) => {
@@ -813,6 +821,15 @@ function loadFire() {
       map.repeat.set(1 / fire.meta.cols, 1 / fire.meta.rows);
       return new THREE.SpriteMaterial({ map, color: new THREE.Color(1.5, 1.15, 0.8), transparent: true, depthWrite: false });
     });
+    // 장작 넷에 연기 셋씩. 경기마다 새로 복사하면 큰 그림을 GPU에 다시 올리느라 화면이 멈칫한다.
+    smokeMaps = Array.from({ length: 12 }, () => {
+      const map = smoke.tex.clone();
+      map.repeat.set(1 / smoke.meta.cols, 1 / smoke.meta.rows);
+      return map;
+    });
+    // 처음 보일 때 올리면 경기 중에 멈칫하므로 여기서 미리 올린다.
+    for (const map of [...fireMats.map((m) => m.map), ...smokeMaps]) renderer.initTexture(map);
+    if (bonkTex) renderer.initTexture(bonkTex);
   }).catch(() => {
     fireFlip = null;
     smokeFlip = null;
@@ -845,10 +862,7 @@ const FLAMES = [
   { from: 75, z: -0.86, y: 1.75, size: 0.9 },
 ];
 
-function makeFxSprite(flip, blending, order, depthTest, anchor) {
-  const map = flip.tex.clone();
-  map.repeat.set(1 / flip.meta.cols, 1 / flip.meta.rows);
-  map.offset.set(0, 1 - 1 / flip.meta.rows);
+function makeFxSprite(map, blending, order, depthTest, anchor) {
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
     map,
     transparent: true,
@@ -873,7 +887,7 @@ function attachFire(group, index) {
     return flame;
   });
   const smokes = [0, 1, 2].map((n) => {
-    const sprite = makeFxSprite(smokeFlip, THREE.NormalBlending, 3, true, [0.5, 0.38]);
+    const sprite = makeFxSprite(smokeMaps[index * 3 + n], THREE.NormalBlending, 3, true, [0.5, 0.38]);
     sprite.material.color.set("#3a3632");
     sprite.userData.frameT = index * 0.2 + n * 0.33;
     group.add(sprite);
@@ -972,6 +986,7 @@ function applyHit(att, vic, told = false) {
   vic.vy = 1.8;
   vic.airborne = true;
   vic.wasHit = true;
+  vic.steer = false;
   vic.dashLock = false;
   armBounce(vic, vic.vx, vic.vz);
   spawnCard(vic, att.power);
@@ -1061,6 +1076,27 @@ function resetHazards() {
   clearBlobs();
   state.elapsed = 0;
   flood.nextBlob = BLOB_FIRST;
+  tickFlood();
+}
+
+// 경기 중에 처음 나오는 것들을 로딩 때 한 번 그려 둔다. 처음 그리는 순간에 화면이 멈칫하기 때문이다.
+function warmUp() {
+  if (!state.lava || !flood.sheet || !volcanicOn()) return;
+  const at = new THREE.Vector3(...state.lava.pos_m);
+  spawnBlob(at);
+  const b = blobs[blobs.length - 1];
+  b.fire = makeGroundFire(at);
+  if (smokeMaps.length) b.fire.add(makeFxSprite(smokeMaps[0], THREE.NormalBlending, 3, true));
+  for (const mat of fireMats) b.fire.add(new THREE.Sprite(mat));
+  spawnCard({ x: at.x, y: at.y, z: at.z }, 0);
+  const card = state.cards.pop().sprite;
+  flood.sheet.visible = true;
+  for (const root of [b.magma, b.mark, b.fire, card]) {
+    root.traverse((o) => { o.visible = true; o.frustumCulled = false; });
+  }
+  renderVolcanic(lookAt);
+  card.removeFromParent();
+  clearBlobs();
   tickFlood();
 }
 
@@ -1177,6 +1213,7 @@ function lavaLaunch(p, dx, dz, push = LAVA_PUSH, lift = LAVA_LIFT) {
   p.airborne = true;
   p.onSlope = false;
   p.wasHit = true;
+  p.steer = true;
   p.dashLock = false;
   armBounce(p, p.vx, p.vz);
   if (p.scheme === "mouse") punch(0.7, nx, nz);
@@ -1287,7 +1324,7 @@ function moveBody(p, dt) {
   if (p.dashLock && !p.airborne) {
     p.vx = p.fwdX * p.dashSpeed;
     p.vz = p.fwdZ * p.dashSpeed;
-  } else if (!p.airborne && p.holding && p.bonkState === "normal") {
+  } else if ((!p.airborne || (p.steer && !p.onSlope)) && p.holding && p.bonkState === "normal") {
     const wish = WALK * clamp(p.moveScale, 0, 1);
     accelTowards(p, p.aimX * wish, p.aimZ * wish, dt);
   } else if (!p.dashLock && !p.onSlope) {
@@ -1333,6 +1370,7 @@ function moveBody(p, dt) {
     p.y = floor.y;
     p.vy = 0;
     p.airborne = false;
+    p.steer = false;
     p.fallFrom = p.y;
   } else if (!p.airborne) {
     p.onSlope = false;
@@ -1593,6 +1631,8 @@ function step(dt) {
   tickFlood();
   for (const p of state.players) {
     if (p.eliminated || !mine(p)) continue;
+    // 움직일 수 없을 때 누른 마우스도, 움직일 수 있게 되면 바로 듣는다.
+    if (p.scheme === "mouse" && mouse.down) startHold(p);
     if (p.holding) p.holdTime += dt;
     if (p.scheme === "bot") {
       p.thinkT -= dt;
@@ -1915,6 +1955,7 @@ function loop(now) {
   if (!loop.last) loop.last = now;
   let dt = (now - loop.last) / 1000;
   loop.last = now;
+  tuneResolution(dt * 1000);
   dt = Math.min(0.05, dt);
   state.time += dt;
   if (state.phase === "countdown") {
@@ -1923,10 +1964,6 @@ function loop(now) {
       placeAll();
       state.elapsed = 0;
       state.phase = "playing";
-      if (mouse.down) {
-        const me = state.players.find((p) => p.scheme === "mouse");
-        if (me) startHold(me);
-      }
     }
   } else if (state.phase === "playing") {
     if (state.freeze > 0) state.freeze -= dt;
@@ -2013,7 +2050,7 @@ window.addEventListener("keydown", (e) => {
   wakeSound();
   if (e.code === "KeyM") toggleMute();
   if (e.code === "KeyF") {
-    if (!document.fullscreenElement) canvas.requestFullscreen().catch(() => {});
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
   }
   if (e.code === "Escape" && !document.fullscreenElement && state.phase !== "menu" && state.phase !== "boot") openMenu();
@@ -2032,5 +2069,6 @@ loadMap().then(async (ok) => {
   await loadLog();
   await loadBonkTex();
   await loadFire();
+  warmUp();
   openMenu();
 });
