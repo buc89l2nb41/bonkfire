@@ -2,7 +2,7 @@
  "format": "mapsmith-bundle",
  "version": 1,
  "name": "caldera",
- "sceneHash": "6f2fd2fb",
+ "sceneHash": "4f191322",
  "profile": "bonkfire",
  "style": "volcanic",
  "units": "m",
@@ -16,17 +16,17 @@
    {
     "file": "map_lod0.glb",
     "cell_m": 0,
-    "tris": 74404
+    "tris": 69284
    },
    {
     "file": "map_lod1.glb",
     "cell_m": 1.2,
-    "tris": 69398
+    "tris": 65971
    },
    {
     "file": "map_lod2.glb",
     "cell_m": 3,
-    "tris": 43119
+    "tris": 42184
    }
   ],
   "textures": [],
@@ -126,7 +126,7 @@
    "bounds_m": {
     "min": [
      -219.933,
-     -87.411,
+     -61.593,
      -220.064
     ],
     "max": [
@@ -143,9 +143,9 @@
     "crater"
    ],
    "trisPerLod": [
-    54400,
-    51173,
-    25818
+    49280,
+    47746,
+    24883
    ]
   },
   {
@@ -441,7 +441,7 @@
   {
    "name": "collision:solid",
    "role": "solid",
-   "tris": 4118,
+   "tris": 3529,
    "use": "보이지 않음, 충돌만. 엔진에서 복잡한 충돌을 단순 충돌로 사용"
   }
  ],
@@ -564,15 +564,15 @@
   "instanceGroups": 8,
   "instances": 65,
   "trisPerLodStatic": [
-   74404,
-   69398,
-   43119
+   69284,
+   65971,
+   42184
   ],
-  "collisionTris": 18830,
+  "collisionTris": 18241,
   "staticBounds_m": {
    "min": [
     -219.933,
-    -87.411,
+    -61.593,
     -220.064
    ],
    "max": [
@@ -584,7 +584,7 @@
   "instanceBounds_m": {
    "min": [
     -57.351,
-    -42.164,
+    -27.867,
     -66.684
    ],
    "max": [

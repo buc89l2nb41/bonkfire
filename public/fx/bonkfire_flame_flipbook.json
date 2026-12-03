@@ -1,0 +1,28 @@
+{
+  "format": "fxsmith-flipbook/1",
+  "name": "bonkfire_flame",
+  "image": "bonkfire_flame_flipbook.png",
+  "source": "bonkfire_flame.fxs.json",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "cell": 256,
+  "atlasWidth": 1024,
+  "atlasHeight": 1024,
+  "order": "row-major, top-left first",
+  "duration": 1,
+  "fps": 16,
+  "loop": true,
+  "profile": "loop",
+  "alpha": "straight",
+  "suggestedBlend": "additive",
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "worldUnitsPerCell": 2,
+  "seed": 11,
+  "simHash": "6b1a2ee6bc73df0c",
+  "pixelHash": "2902d6765132b016",
+  "peakParticles": 12
+}

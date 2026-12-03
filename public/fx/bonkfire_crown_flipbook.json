@@ -1,0 +1,28 @@
+{
+  "format": "fxsmith-flipbook/1",
+  "name": "bonkfire_crown",
+  "image": "bonkfire_crown_flipbook.png",
+  "source": "bonkfire_crown.fxs.json",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "cell": 256,
+  "atlasWidth": 1024,
+  "atlasHeight": 1024,
+  "order": "row-major, top-left first",
+  "duration": 1,
+  "fps": 16,
+  "loop": true,
+  "profile": "loop",
+  "alpha": "straight",
+  "suggestedBlend": "additive",
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "worldUnitsPerCell": 2,
+  "seed": 13,
+  "simHash": "31aa57d013b8dfce",
+  "pixelHash": "7cd572a6a9d31960",
+  "peakParticles": 19
+}

@@ -396,6 +396,14 @@ export function setupVolcanic(renderer, scene, camera, lights) {
     const ao = new GTAOPass(scene, camera, w, h);
     ao.updateGtaoMaterial({ radius: 1.2, distanceFallOff: 1, thickness: 1.5 });
     ao.blendIntensity = 0.9;
+    // 스프라이트는 법선이 없다. 그대로 두면 카드 크기만큼 검은 네모가 곱해진다.
+    const hideFlat = ao.overrideVisibility.bind(ao);
+    ao.overrideVisibility = function () {
+      hideFlat();
+      this.scene.traverse((obj) => {
+        if (obj.isSprite) obj.visible = false;
+      });
+    };
     composer.addPass(ao);
   }
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.6, 0.5, 1.0));
@@ -442,6 +450,15 @@ export function volcanicMaterial(renderer, mesh, matName) {
     vertexColors: useVcol,
     side: THREE.DoubleSide,
   });
+}
+
+// 반지름 1의 용암 판. 가장자리가 아래로 말려서 땅 위로 흘러넘친 것처럼 보인다.
+export const SHEET_FLAT = 0.96;
+export function makeLavaSheet() {
+  lavaMat = lavaMat || lavaMaterial();
+  const edge = [[1, -0.7], [0.99, -0.25], [0.975, -0.06], [SHEET_FLAT, 0], [0, 0]];
+  const geo = new THREE.LatheGeometry(edge.map(([x, y]) => new THREE.Vector2(x, y)), 96);
+  return new THREE.Mesh(geo, lavaMat);
 }
 
 export function addLavaLook(scene, lavaLight, marker) {

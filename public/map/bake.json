@@ -1,0 +1,66 @@
+{
+  "scene": "caldera",
+  "hash": "4f191322",
+  "profile": "bonkfire",
+  "settings": {
+    "lodCells": [
+      0,
+      1.2,
+      3
+    ],
+    "assetLodRel": [
+      0,
+      0.12,
+      0.3
+    ],
+    "collisionCell": 0.2,
+    "collisionCellSolid": 0.6,
+    "collisionMargin": 2,
+    "collisionTolerance": 0.12,
+    "probeStep": 1,
+    "lodFeatureRel": 0.5
+  },
+  "before": {
+    "meshes": 23,
+    "drawCalls": 37,
+    "tris": 74916
+  },
+  "after": {
+    "staticMeshes": 12,
+    "instanceGroups": 12,
+    "instances": 65,
+    "drawCalls": 24,
+    "trisPerLod": [
+      74904,
+      67262,
+      43235
+    ],
+    "collisionTris": 18241,
+    "collisionDroppedTris": 46669,
+    "paletteBytes": 4096,
+    "materials": 10
+  },
+  "collisionMatch": {
+    "probes": 1605,
+    "holes": 0,
+    "maxDevM": 0,
+    "meanDevM": 0,
+    "tolerance": 0.12,
+    "pass": true,
+    "worst": []
+  },
+  "ms": 658.8,
+  "files": {
+    "palette.png": 158,
+    "map_lod0.glb": 8987044,
+    "map_lod1.glb": 8557028,
+    "map_lod2.glb": 5428788,
+    "props.glb": 116380,
+    "instances.json": 12186,
+    "collision.glb": 1314760,
+    "baked_full.glb": 9076372,
+    "markers.json": 1067,
+    "scene.json": 7797
+  },
+  "writeMs": 873.1
+}

@@ -1,0 +1,28 @@
+{
+  "format": "fxsmith-flipbook/1",
+  "name": "bonkfire_smoke",
+  "image": "bonkfire_smoke_flipbook.png",
+  "source": "bonkfire_smoke.fxs.json",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "cell": 256,
+  "atlasWidth": 1024,
+  "atlasHeight": 1024,
+  "order": "row-major, top-left first",
+  "duration": 1,
+  "fps": 16,
+  "loop": true,
+  "profile": "loop",
+  "alpha": "straight",
+  "suggestedBlend": "translucent",
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "worldUnitsPerCell": 2,
+  "seed": 17,
+  "simHash": "bf01ece97b65b2cb",
+  "pixelHash": "2643680b0fbaf10f",
+  "peakParticles": 9
+}

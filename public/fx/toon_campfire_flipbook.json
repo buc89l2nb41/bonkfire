@@ -1,0 +1,28 @@
+{
+  "format": "fxsmith-flipbook/1",
+  "name": "toon_campfire",
+  "image": "toon_campfire_flipbook.png",
+  "source": "toon_campfire.fxs.json",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "cell": 256,
+  "atlasWidth": 1024,
+  "atlasHeight": 1024,
+  "order": "row-major, top-left first",
+  "duration": 1,
+  "fps": 16,
+  "loop": true,
+  "profile": "auto",
+  "alpha": "straight",
+  "suggestedBlend": "additive",
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "worldUnitsPerCell": 2,
+  "seed": 11,
+  "simHash": "865eb6f92cbc8bc2",
+  "pixelHash": "74b17f62f385cea0",
+  "peakParticles": 30
+}

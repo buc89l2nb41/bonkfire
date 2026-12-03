@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
-import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { setupVolcanic, volcanicMaterial, addLavaLook, resizeVolcanic, renderVolcanic, volcanicOn } from "./volcanic.js";
+import { LOG_HEIGHT, loadLog, makeLogBody, setFace } from "./log.js";
+import { setupParticles, burst, tickParticles, wakeSound, toggleMute, sound } from "./juice.js";
+import { setupVolcanic, volcanicMaterial, addLavaLook, makeLavaSheet, SHEET_FLAT, resizeVolcanic, renderVolcanic, volcanicOn } from "./volcanic.js";
 
 const bootStatus = document.getElementById("boot-status");
 if (bootStatus) bootStatus.textContent = "엔진은 켜졌습니다. 맵을 확인합니다.";
@@ -23,17 +23,37 @@ const GRAVITY = 9.8;
 const HOLD_MIN = 0.15;
 const HOLD_MAX = 0.5;
 const FALL_DEPTH = 8;
-const ROUND_SECONDS = 90;
+// 용암: 차오르기 시작, 림까지 참(넘치기 시작), 림을 다 덮음 (초)
+const FLOOD_START = 5;
+const FLOOD_FULL = 30;
+const FLOOD_END = 45;
+const FLOOD_EDGE = 22.3;
+// 용암 덩어리. 처음에는 BLOB_SLOW초마다, BLOB_RAMP초가 지나면 BLOB_FAST초마다 나온다.
+const BLOB_FIRST = 4;
+const BLOB_SLOW = 4.5;
+const BLOB_FAST = 0.8;
+const BLOB_RAMP = 45;
+const BLOB_FLIGHT = 1.5;
+const BLOB_ARC = 14;
+const BLOB_RADIUS = 2.6;
+// 떨어진 자리에 남는 불: 남는 시간(초), 밟으면 1초에 차는 게이지
+const FIRE_LINGER = 4.5;
+const FIRE_BURN = 10;
+// 용암에 맞았을 때 튕기는 속도, 솟는 속도, 더해지는 열
+const LAVA_PUSH = 11;
+const LAVA_LIFT = 5;
+const LAVA_BURN = 25;
 const CAM_PITCH = -32;
 const CAM_YAW = -45;
 const CAM_FOV = 75;
 const CAM_LAG = 8;
 const CAM_ZOOM = 2.2;
-// 림 바깥 반지름 22.5m. 메뉴는 이 원까지만. 인게임은 장작 주변 8m.
-const RING_RADIUS = 22.5;
-const PLAY_RADIUS = 8;
+// 메뉴는 림(22.5m) 바깥 화산 비탈까지. 인게임은 장작 주변.
+const RING_RADIUS = 36;
+const PLAY_RADIUS = 5.6;
 
-const LOOKS = ["#e2b15a", "#7ec0de", "#e4876c", "#9ccc78"];
+// 붉은 화산과 겹치지 않는 색만 쓴다.
+const LOOKS = ["#2fc8ff", "#b6ff2e", "#c77dff", "#fff275"];
 
 const canvas = document.getElementById("view");
 const overlay = document.getElementById("overlay");
@@ -90,6 +110,7 @@ const state = {
   focus: new THREE.Vector3(0, 2, 0),
   shake: 0,
   shakeDir: new THREE.Vector3(),
+  freeze: 0,
 };
 
 const loader = new GLTFLoader();
@@ -109,11 +130,31 @@ function cameraTarget() {
   if (!inGame) {
     return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
   }
-  const p = state.players.find((q) => q.scheme === "mouse")
-    || state.players.find((q) => !q.eliminated)
-    || state.players[0];
+  const left = alive();
+  const humans = left.filter((q) => q.scheme !== "bot");
+  const p = humans[0] || left[0];
   if (!p) return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
-  return { x: p.x, y: p.y + 1.1, z: p.z, radius: PLAY_RADIUS };
+  if (state.phase === "roundover") return { x: p.x, y: p.y + 0.4, z: p.z, radius: 4.5 };
+  // 둘이 하면 둘 다 담는다.
+  if (humans[1]) {
+    const q = humans[1];
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 + 1.1, z: (p.z + q.z) / 2, radius: clamp(d / 2 + 4, PLAY_RADIUS, 20) };
+  }
+  // 혼자면 가까운 상대 쪽으로 조금 당기고 물러난다.
+  let near = null;
+  let best = 16;
+  for (const q of left) {
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (q !== p && d < best) {
+      best = d;
+      near = q;
+    }
+  }
+  const pull = near ? clamp((16 - best) / 6, 0, 1) : 0;
+  const nx = near ? (near.x - p.x) * 0.35 * pull : 0;
+  const nz = near ? (near.z - p.z) * 0.35 * pull : 0;
+  return { x: p.x + nx, y: p.y + 1.1, z: p.z + nz, radius: PLAY_RADIUS + best * 0.25 * pull };
 }
 
 function springOffset(pitchDeg, yawDeg, arm) {
@@ -155,7 +196,7 @@ function show(html, interactive) {
 }
 
 function hudShell() {
-  return `<div id="count"></div><div id="timer"></div><div id="bars"></div>`;
+  return `<div id="marks"></div><div id="count"></div><div id="banner">용암이 넘친다!</div><div id="bars"></div>`;
 }
 
 async function loadMap() {
@@ -201,6 +242,9 @@ async function loadMap() {
     if (volcanic) addLavaLook(scene, lavaLight, state.lava);
     else lavaLight.position.set(state.lava.pos_m[0], state.lava.pos_m[1] + 1.5, state.lava.pos_m[2]);
     state.focus.set(state.lava.pos_m[0], 3, state.lava.pos_m[2]);
+    flood.sheet = makeLavaSheet();
+    flood.sheet.visible = false;
+    scene.add(flood.sheet);
   }
 
   styleTree(visual.scene);
@@ -323,17 +367,37 @@ function pickFloor(root, x, z, feetY) {
   raycaster.set(new THREE.Vector3(x, feetY + STEP + 1.2, z), down);
   raycaster.far = STEP + 1.2 + FALL_DEPTH + 8;
   let best = null;
+  let steep = null;
   for (const hit of raycaster.intersectObject(root, true)) {
-    if (!roleName(hit.object).startsWith("collision:walk") && !roleName(hit.object).startsWith("walk:")) continue;
-    if (!walkableHit(hit)) continue;
-    if (hit.point.y > feetY + STEP + 0.08) continue;
-    if (!best || hit.point.y > best.y) best = { y: hit.point.y, name: hit.object.name || "" };
+    const role = roleName(hit.object);
+    const isWalk = role.startsWith("collision:walk") || role.startsWith("walk:");
+    const isSolid = role.startsWith("collision:solid") || role.startsWith("solid:");
+    if (!isWalk && !isSolid) continue;
+    if (!hit.face || hit.point.y > feetY + STEP + 0.08) continue;
+    normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+    if (normal.y < 0) normal.negate();
+    normal.normalize();
+    if (normal.y < 0.25) continue;
+    const walkable = Math.acos(clamp(normal.y, -1, 1)) <= WALKABLE;
+    const rec = { y: hit.point.y, name: hit.object.name || "", nx: normal.x, ny: normal.y, nz: normal.z, steep: !walkable };
+    if (isWalk && walkable) {
+      if (!best || rec.y > best.y) best = rec;
+    } else if (isSolid && !walkable) {
+      if (!steep || rec.y > steep.y) steep = rec;
+    }
   }
-  return best;
+  return best || steep;
 }
 
 function findFloor(x, z, feetY) {
-  return pickFloor(state.collision, x, z, feetY) || pickFloor(state.ground, x, z, feetY);
+  const floor = pickFloor(state.collision, x, z, feetY) || pickFloor(state.ground, x, z, feetY);
+  if (flood.on && (!floor || floor.y < flood.y)) {
+    const c = state.lava.pos_m;
+    if (Math.hypot(x - c[0], z - c[2]) < flood.r) {
+      return { y: flood.y, name: "lava", nx: 0, ny: 1, nz: 0, steep: false, lava: true };
+    }
+  }
+  return floor;
 }
 
 function supported(feetY, floor, airborne, vy) {
@@ -348,7 +412,11 @@ function pushSolid(p, dx, dz) {
   if (!state.collision) return { x: dx, z: dz, nx: 0, nz: 0, hit: false };
   raycaster.set(new THREE.Vector3(p.x, p.y + 0.9, p.z), tmp.set(dx / dist, 0, dz / dist));
   raycaster.far = dist + RADIUS + 0.05;
-  const hits = raycaster.intersectObject(state.collision, true).filter((h) => roleName(h.object).startsWith("collision:solid"));
+  const hits = raycaster.intersectObject(state.collision, true).filter((h) => {
+    if (!roleName(h.object).startsWith("collision:solid") || !h.face) return false;
+    normal.copy(h.face.normal).transformDirection(h.object.matrixWorld);
+    return Math.abs(normal.y) < 0.5;
+  });
   if (!hits.length || !hits[0].face) return { x: dx, z: dz, nx: 0, nz: 0, hit: false };
   const hit = hits[0];
   normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
@@ -367,93 +435,68 @@ function pushSolid(p, dx, dz) {
   };
 }
 
-let logTemplate = null;
-let logRunClip = null;
-let logIdleClip = null;
-
-function lockRoot(clip) {
-  const next = clip.clone();
-  next.tracks = next.tracks.filter((track) => {
-    const name = track.name.toLowerCase();
-    return !(name.includes("hips") && name.endsWith(".position"));
-  });
-  return next;
-}
-
-function paintLog(root, color) {
-  root.traverse((obj) => {
-    if (!obj.isMesh) return;
-    const prev = obj.material;
-    const mat = new THREE.MeshToonMaterial({
-      color,
-      map: prev && prev.map ? prev.map : null,
-      gradientMap: grad,
-    });
-    if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
-    obj.material = mat;
-    obj.castShadow = false;
-  });
-}
-
-function makeLog(color) {
+function makeLog(color, index) {
   const group = new THREE.Group();
-  if (logTemplate) {
-    const skin = cloneSkinned(logTemplate);
-    skin.traverse((obj) => {
-      if (obj.isSkinnedMesh && obj.skeleton) obj.skeleton.pose();
-    });
-    paintLog(skin, color);
-    skin.rotation.y = -Math.PI / 2;
-    skin.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(skin);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    const height = Math.max(size.y, 0.001);
-    const fit = (HALF * 2) / height;
-    skin.scale.multiplyScalar(fit);
-    skin.position.y = -box.min.y * fit;
-    group.add(skin);
-    const mixer = new THREE.AnimationMixer(skin);
-    const run = logRunClip ? mixer.clipAction(logRunClip) : null;
-    const idle = logIdleClip ? mixer.clipAction(logIdleClip) : null;
-    const start = idle || run;
-    if (start) start.play();
-    group.userData.mixer = mixer;
-    group.userData.idle = idle;
-    group.userData.run = run;
-    group.userData.moving = false;
-    group.userData.wood = null;
+  const body = makeLogBody(color, grad);
+  if (body) {
+    group.add(body.skin);
+    Object.assign(group.userData, body, { moving: false });
   } else {
     const wood = new THREE.MeshToonMaterial({ color, gradientMap: grad });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS, RADIUS * 0.92, HALF * 2, 12), wood);
-    body.position.y = HALF;
-    group.add(body);
-    group.userData.wood = wood;
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS, RADIUS * 0.92, HALF * 2, 12), wood);
+    tube.position.y = HALF;
+    tube.castShadow = true;
+    group.add(tube);
+    group.userData.mats = [wood];
   }
+  attachFire(group, index || 0);
   scene.add(group);
   return group;
 }
 
-async function loadLogMesh() {
-  try {
-    const loader = new FBXLoader();
-    const fbx = await loader.loadAsync("/log/Running.fbx");
-    logTemplate = fbx;
-    logRunClip = fbx.animations[0] ? lockRoot(fbx.animations[0]) : null;
-    try {
-      const idle = await loader.loadAsync("/log/Idle.fbx");
-      logIdleClip = idle.animations[0] ? lockRoot(idle.animations[0]) : null;
-    } catch {
-      logIdleClip = null;
-    }
-  } catch {
-    logTemplate = null;
-  }
+// 발밑 고리: 선수 색, 조준 방향, 모은 힘
+const CHARGE_STEPS = 40;
+function makeRing(color) {
+  const group = new THREE.Group();
+  const mat = (c, opacity) => new THREE.MeshBasicMaterial({
+    color: c, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+  });
+  const base = new THREE.Mesh(new THREE.RingGeometry(0.78, 0.9, 40).rotateX(-Math.PI / 2), mat(color, 0.9));
+  const turn = new THREE.Group();
+  const charge = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.18, CHARGE_STEPS, 1).rotateX(-Math.PI / 2), mat("#ffffff", 0.95));
+  charge.geometry.setDrawRange(0, 0);
+  const tip = new THREE.BufferGeometry();
+  tip.setAttribute("position", new THREE.Float32BufferAttribute([1.7, 0, 0, 1.28, 0, -0.3, 1.28, 0, 0.3], 3));
+  // 법선이 없으면 그늘 효과가 검게 칠한다.
+  tip.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  const arrow = new THREE.Mesh(tip, mat(color, 1));
+  turn.add(charge, arrow);
+  group.add(base, turn);
+  group.userData = { turn, charge, arrow };
+  scene.add(group);
+  return group;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+function syncRing(p) {
+  const ring = p.ring;
+  ring.visible = !p.eliminated && (state.phase === "countdown" || state.phase === "playing");
+  if (!ring.visible) return;
+  const f = p.floor;
+  ring.position.set(p.x, (f ? f.y : p.y) + 0.07, p.z);
+  if (f) ring.quaternion.setFromUnitVectors(UP, normal.set(f.nx, Math.max(f.ny, 0.1), f.nz).normalize());
+  const { turn, charge, arrow } = ring.userData;
+  turn.rotation.y = -p.yaw;
+  const power = p.holding ? bonkPower(p.holdTime) : p.bonkState === "charging" ? p.power : 0;
+  charge.geometry.setDrawRange(0, Math.round(power * CHARGE_STEPS) * 6);
+  charge.material.color.set(power >= 1 ? "#ffe14a" : "#ffffff");
+  arrow.visible = p.scheme !== "bot" && p.holding;
 }
 
 function makePlayer(index, scheme, name, spawn) {
   const yaw = Math.atan2(-spawn[2], -spawn[0] || 0.0001);
-  const mesh = makeLog(LOOKS[index % LOOKS.length]);
+  const mesh = makeLog(LOOKS[index % LOOKS.length], index);
   return {
     id: index,
     name,
@@ -500,6 +543,11 @@ function makePlayer(index, scheme, name, spawn) {
     forceWalk: false,
     wasFlee: false,
     spaceWas: false,
+    floor: null,
+    deathT: 0,
+    wobble: 0,
+    smugT: 0,
+    ring: makeRing(LOOKS[index % LOOKS.length]),
     mesh,
   };
 }
@@ -555,6 +603,24 @@ function endRound(winner, reason) {
   state.winnerId = winner ? winner.id : -1;
   state.endReason = reason;
   for (const p of state.players) p.holding = false;
+  clearBlobs();
+  if (!winner) return;
+  sound.win();
+  winner.burn = 0;
+  // 이긴 장작이 떨어지는 중이면 가까운 출발 자리로 올려서 세레머니를 보여 준다.
+  if (winner.airborne || winner.y < rimTop().y - 1) {
+    const spot = spawns().reduce((a, b) =>
+      Math.hypot(a[0] - winner.x, a[2] - winner.z) <= Math.hypot(b[0] - winner.x, b[2] - winner.z) ? a : b);
+    winner.floor = findFloor(spot[0], spot[2], spot[1] + 0.3);
+    winner.x = spot[0];
+    winner.y = winner.floor ? winner.floor.y : spot[1];
+    winner.z = spot[2];
+    winner.airborne = false;
+  }
+  winner.vx = winner.vz = 0;
+  winner.bonkState = "normal";
+  // 얼굴이 카메라를 보게 돌린다.
+  winner.yaw = THREE.MathUtils.degToRad(CAM_YAW + 180);
 }
 
 function eliminate(p, reason) {
@@ -564,7 +630,12 @@ function eliminate(p, reason) {
   p.holding = false;
   p.dashLock = false;
   p.vx = p.vz = 0;
-  p.mesh.visible = false;
+  p.deathT = 0;
+  sound.out();
+  if (reason === "burn") {
+    burst("coal", p.x, p.y + 1, p.z, 18);
+    burst("spark", p.x, p.y + 1, p.z, 16);
+  }
 }
 
 function checkWin() {
@@ -575,6 +646,7 @@ function checkWin() {
 
 function onLava(p, floor) {
   if (!state.lava || !floor) return false;
+  if (floor.lava) return p.y <= floor.y + 0.5;
   const lx = state.lava.pos_m[0];
   const ly = state.lava.pos_m[1];
   const lz = state.lava.pos_m[2];
@@ -587,7 +659,8 @@ function onLava(p, floor) {
 }
 
 function burnRate(p, floor) {
-  if (!onLava(p, floor)) return -10;
+  // 림이 다 잠기면 어디에 있어도 열기로 탄다. 그래서 판이 반드시 끝난다.
+  if (!onLava(p, floor)) return inFire(p) ? FIRE_BURN : flood.over >= 1 ? 8 : -10;
   const r = (state.lava && state.lava.radius_m) || 12.6;
   const d = Math.hypot(p.x - state.lava.pos_m[0], p.z - state.lava.pos_m[2]);
   return lerp(25, 8, clamp(d / r, 0, 1));
@@ -648,6 +721,8 @@ function enterDash(p) {
   p.vx = p.fwdX * p.dashSpeed;
   p.vz = p.fwdZ * p.dashSpeed;
   armBounce(p, p.vx, p.vz);
+  sound.dash(nearness(p.x, p.z) * (0.4 + p.power * 0.6));
+  burst("dust", p.x, p.y + 0.2, p.z, 4 + Math.round(p.power * 6), -p.fwdX * 2, -p.fwdZ * 2);
 }
 
 function enterRecovery(p) {
@@ -700,7 +775,15 @@ function punch(power, x, z) {
   state.shakeDir.normalize().multiplyScalar(dist);
 }
 
+// 카메라가 보는 곳에서 멀수록 작게 들린다.
+function nearness(x, z) {
+  return clamp(1.15 - Math.hypot(x - lookAt.x, z - lookAt.z) / 30, 0.1, 1);
+}
+
 let bonkTex = null;
+let fireFlip = null;
+let smokeFlip = null;
+let fireMats = [];
 
 function loadBonkTex() {
   return texLoader.loadAsync("/fx/bonk-hit-bonk.png").then((tex) => {
@@ -710,6 +793,132 @@ function loadBonkTex() {
     bonkTex = tex;
   }).catch(() => {
     bonkTex = null;
+  });
+}
+
+function loadFlip(url) {
+  return fetch(url).then((res) => {
+    if (!res.ok) throw new Error(url);
+    return res.json();
+  }).then((meta) => texLoader.loadAsync("/fx/" + meta.image).then((tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return { meta, tex };
+  }));
+}
+
+function loadFire() {
+  return Promise.all([
+    loadFlip("/fx/toon_campfire_flipbook.json"),
+    loadFlip("/fx/bonkfire_smoke_flipbook.json"),
+  ]).then(([fire, smoke]) => {
+    fireFlip = fire;
+    smokeFlip = smoke;
+    // 몸에 붙은 불과 땅불이 같이 쓴다. 박자만 다른 네 벌이다.
+    fireMats = [0, 1, 2, 3].map(() => {
+      const map = fire.tex.clone();
+      map.repeat.set(1 / fire.meta.cols, 1 / fire.meta.rows);
+      return new THREE.SpriteMaterial({ map, color: new THREE.Color(1.5, 1.15, 0.8), transparent: true, depthWrite: false });
+    });
+  }).catch(() => {
+    fireFlip = null;
+    smokeFlip = null;
+    fireMats = [];
+  });
+}
+
+function makeFlame(n) {
+  const flame = new THREE.Sprite(fireMats[n % fireMats.length]);
+  flame.center.set(0.5, 0.22);
+  flame.renderOrder = 2;
+  return flame;
+}
+
+function tickFireMats() {
+  fireMats.forEach((mat, i) => setFrame(mat.map, fireFlip.meta, i * 0.27));
+}
+
+function setFrame(map, meta, offset) {
+  const frame = Math.floor((state.time + offset) * (meta.fps || 16)) % meta.frames;
+  map.offset.set((frame % meta.cols) / meta.cols, 1 - (Math.floor(frame / meta.cols) + 1) / meta.rows);
+}
+
+// 게이지가 이만큼 차면 [옆, 높이, 크기]에 불이 붙는다. 어느 쪽에서도 보이는 머리부터 붙고, 옆, 가지 끝 순서다.
+const FLAMES = [
+  { from: 4, z: 0, y: LOG_HEIGHT - 0.15, size: 2.1 },
+  { from: 30, z: 0.55, y: 0.55, size: 1.5 },
+  { from: 52, z: -0.55, y: 0.55, size: 1.5 },
+  { from: 75, z: 0.86, y: 1.75, size: 0.9 },
+  { from: 75, z: -0.86, y: 1.75, size: 0.9 },
+];
+
+function makeFxSprite(flip, blending, order, depthTest, anchor) {
+  const map = flip.tex.clone();
+  map.repeat.set(1 / flip.meta.cols, 1 / flip.meta.rows);
+  map.offset.set(0, 1 - 1 / flip.meta.rows);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map,
+    transparent: true,
+    depthTest,
+    depthWrite: false,
+    blending,
+    toneMapped: false,
+  }));
+  if (anchor) sprite.center.set(anchor[0], anchor[1]);
+  sprite.visible = false;
+  sprite.renderOrder = order;
+  return sprite;
+}
+
+function attachFire(group, index) {
+  if (!fireFlip || !smokeFlip) return;
+  group.userData.flames = FLAMES.map((spec, n) => {
+    const flame = makeFlame(index + n);
+    flame.position.set(-0.05, spec.y, spec.z);
+    flame.visible = false;
+    group.add(flame);
+    return flame;
+  });
+  const smokes = [0, 1, 2].map((n) => {
+    const sprite = makeFxSprite(smokeFlip, THREE.NormalBlending, 3, true, [0.5, 0.38]);
+    sprite.material.color.set("#3a3632");
+    sprite.userData.frameT = index * 0.2 + n * 0.33;
+    group.add(sprite);
+    return sprite;
+  });
+  group.userData.smokes = smokes;
+}
+
+function syncFire(p) {
+  const flames = p.mesh.userData.flames;
+  if (!flames) return;
+  const squash = p.mesh.scale.y || 1;
+  const burn = p.burn;
+  const heat = Math.min(1, Math.max(0, (burn - 6) / 94));
+  flames.forEach((flame, i) => {
+    const spec = FLAMES[i];
+    flame.visible = burn > spec.from;
+    const size = spec.size * lerp(0.75, 1.35, heat) * clamp((burn - spec.from) / 8, 0.2, 1);
+    flame.scale.set(size * 1.35, size, 1);
+  });
+  const smokes = p.mesh.userData.smokes || [];
+  const smokeOn = burn < 12 ? 0 : burn < 40 ? 1 : burn < 70 ? 2 : 3;
+  const rise = 2.1;
+  smokes.forEach((smoke, i) => {
+    smoke.visible = i < smokeOn;
+    if (!smoke.visible) return;
+    const cycle = ((state.time / rise) + i / smokeOn) % 1;
+    const climb = lerp(1.7, 2.7, heat);
+    const y = 2.35 + cycle * climb;
+    const size = lerp(1.35, 2.4, cycle) * lerp(1, 1.7, heat);
+    const fade = Math.min(cycle / 0.1, (1 - cycle) / 0.16, 1);
+    const drift = Math.sin(state.time * 1.1 + i * 2.1) * 0.12 * cycle;
+    smoke.scale.set(size * 1.9, size / squash, 1);
+    smoke.material.opacity = fade;
+    smoke.position.set(drift, y / squash, drift * 0.35);
+    setFrame(smoke.material.map, smokeFlip.meta, smoke.userData.frameT);
   });
 }
 
@@ -775,6 +984,13 @@ function applyHit(att, vic) {
   armBounce(vic, vic.vx, vic.vz);
   spawnCard(vic, att.power);
   punch(att.power, att.fwdX, att.fwdZ);
+  // 맞는 순간 아주 짧게 멈춘다. 멀리 있는 봇끼리의 싸움으로는 멈추지 않는다.
+  if (att.scheme !== "bot" || vic.scheme !== "bot") state.freeze = lerp(0.04, 0.11, att.power);
+  vic.wobble = 1;
+  att.smugT = 1.3;
+  sound.bonk(att.power);
+  burst("chip", vic.x, vic.y + 1.1, vic.z, 6 + Math.round(att.power * 10), att.fwdX * 4, att.fwdZ * 4);
+  burst("dust", vic.x, vic.y + 0.3, vic.z, 8);
   if (!att.recoilApplied) {
     att.recoilApplied = true;
     att.dashLock = false;
@@ -796,6 +1012,238 @@ function overlapHit(att, vic) {
   const lx = dx * fx + dz * fz;
   const lz = dx * rx + dz * rz;
   return Math.abs(lx) <= 0.55 + RADIUS && Math.abs(lz) <= 0.48 + RADIUS && Math.abs(att.y - vic.y) < 1.6;
+}
+
+const flood = { on: false, y: 0, r: 0, over: 0, sheet: null, nextBlob: BLOB_FIRST };
+const blobs = [];
+const blobGeo = new THREE.IcosahedronGeometry(1, 2);
+const ringGeo = new THREE.RingGeometry(BLOB_RADIUS - 0.25, BLOB_RADIUS, 48).rotateX(-Math.PI / 2);
+const shadeGeo = new THREE.CircleGeometry(BLOB_RADIUS - 0.25, 48).rotateX(-Math.PI / 2);
+// 조명을 받으면 용암 빛 바로 옆에서 하얗게 타므로 제 색만 낸다.
+const magmaMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+// 면마다 뜨거운 속과 식은 껍질을 섞는다.
+{
+  const count = blobGeo.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  const shades = [["#ff8a1c", 2], ["#3a1008", 1], ["#ff5a10", 1.5], ["#ffc04a", 2], ["#5a1a0a", 1], ["#e03a08", 1.2], ["#2a0c08", 1]]
+    .map(([c, k]) => new THREE.Color(c).multiplyScalar(k));
+  for (let i = 0; i < count; i++) shades[(Math.floor(i / 3) * 5 + Math.floor(i / 21)) % shades.length].toArray(colors, i * 3);
+  blobGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+}
+const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.5, 0.1), transparent: true, depthWrite: false });
+const shadeMat = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.45, depthWrite: false });
+
+function rimTop() {
+  const m = state.markers.find((q) => q.name === "rim_height");
+  return m ? { r: m.pos_m[0], y: m.pos_m[1] } : { r: 17.3, y: 3.8 };
+}
+
+function tickFlood() {
+  if (!state.lava || !flood.sheet) return;
+  const c = state.lava.pos_m;
+  const rim = rimTop();
+  const rise = clamp((state.elapsed - FLOOD_START) / (FLOOD_FULL - FLOOD_START), 0, 1);
+  flood.over = clamp((state.elapsed - FLOOD_FULL) / (FLOOD_END - FLOOD_FULL), 0, 1);
+  flood.on = rise > 0;
+  flood.y = lerp(c[1], rim.y, rise) + (flood.over > 0 ? 0.12 + flood.over * 0.35 : 0);
+  // 화구 벽이 기울어 있어서, 차오를수록 넓어져야 틈이 안 생긴다.
+  flood.r = lerp(lerp(state.lava.radius_m || 12.6, rim.r, rise) + 0.5, FLOOD_EDGE, flood.over);
+  flood.sheet.visible = flood.on;
+  flood.sheet.position.set(c[0], flood.y, c[2]);
+  flood.sheet.scale.set(flood.r / SHEET_FLAT, 1, flood.r / SHEET_FLAT);
+  lavaLight.position.y = flood.y + 3.2;
+}
+
+function removeBlob(b) {
+  b.magma.removeFromParent();
+  b.mark.removeFromParent();
+  if (b.fire) b.fire.removeFromParent();
+}
+
+function clearBlobs() {
+  blobs.forEach(removeBlob);
+  blobs.length = 0;
+}
+
+function resetHazards() {
+  clearBlobs();
+  state.elapsed = 0;
+  flood.nextBlob = BLOB_FIRST;
+  tickFlood();
+}
+
+function inFire(p) {
+  return blobs.some((b) => b.landed && Math.abs(p.y - b.to.y) < 0.8 && Math.hypot(p.x - b.to.x, p.z - b.to.z) < BLOB_RADIUS);
+}
+
+// 절반은 살아 있는 장작을 노리고, 넘친 뒤에는 늘 노린다. 잠기기 전의 다리는 노리지 않는다.
+function pickBlobTarget() {
+  const c = state.lava.pos_m;
+  const rim = rimTop();
+  const over = flood.over > 0;
+  const left = alive();
+  for (let i = 0; i < 12; i++) {
+    let x;
+    let z;
+    if (left.length && (over || Math.random() < 0.5)) {
+      const p = left[Math.floor(Math.random() * left.length)];
+      x = p.x + (Math.random() - 0.5) * 2;
+      z = p.z + (Math.random() - 0.5) * 2;
+    } else {
+      const a = Math.random() * Math.PI * 2;
+      const r = lerp(rim.r + 1, FLOOD_EDGE - 1, Math.random());
+      x = c[0] + Math.cos(a) * r;
+      z = c[2] + Math.sin(a) * r;
+    }
+    if (!over && Math.hypot(x - c[0], z - c[2]) < rim.r) continue;
+    const floor = findFloor(x, z, rim.y);
+    if (floor && !floor.steep && floor.y > rim.y - 0.8) return new THREE.Vector3(x, floor.y, z);
+  }
+  return null;
+}
+
+function spawnBlob(to) {
+  const c = state.lava.pos_m;
+  const from = new THREE.Vector3(c[0], Math.max(flood.y, c[1]) + 0.5, c[2]);
+  const apex = from.clone().add(to).multiplyScalar(0.5);
+  apex.y = Math.max(from.y, to.y) + BLOB_ARC;
+  const magma = new THREE.Group();
+  for (const [size, x, y, z] of [[1.1, 0, 0, 0], [0.8, 0.6, 0.2, 0.4], [0.7, -0.6, -0.3, -0.5]]) {
+    const part = new THREE.Mesh(blobGeo, magmaMat);
+    part.scale.setScalar(size);
+    part.position.set(x, y, z);
+    part.castShadow = true;
+    magma.add(part);
+  }
+  magma.position.copy(from);
+  const mark = new THREE.Group();
+  const shade = new THREE.Mesh(shadeGeo, shadeMat);
+  shade.scale.setScalar(0.01);
+  mark.add(new THREE.Mesh(ringGeo, ringMat), shade);
+  mark.position.set(to.x, to.y + 0.12, to.z);
+  scene.add(magma, mark);
+  blobs.push({ from, apex, to, magma, mark, shade, fire: null, age: 0, landed: false });
+}
+
+// 땅불: 바닥 높이를 따라 놓인 불꽃 여러 개와 은은한 바닥 빛
+const glowGeo = new THREE.CircleGeometry(BLOB_RADIUS * 1.25, 32).rotateX(-Math.PI / 2);
+const glowMat = (() => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, "rgba(255,150,40,0.85)");
+  gr.addColorStop(0.6, "rgba(255,80,10,0.45)");
+  gr.addColorStop(1, "rgba(255,40,0,0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+})();
+
+function makeGroundFire(to) {
+  const group = new THREE.Group();
+  group.position.copy(to);
+  const glow = new THREE.Mesh(glowGeo, glowMat);
+  glow.position.y = 0.12;
+  group.add(glow);
+  for (let i = 0; fireMats.length && i < 11; i++) {
+    const a = i * 2.4;
+    const r = Math.sqrt(i / 11) * BLOB_RADIUS * 0.9;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const floor = findFloor(to.x + x, to.z + z, to.y + 0.3);
+    if (!floor || Math.abs(floor.y - to.y) > 1.6) continue;
+    const flame = makeFlame(i);
+    flame.position.set(x, floor.y - to.y, z);
+    flame.userData.size = 3 - (r / BLOB_RADIUS) * 1.2 + (i % 3) * 0.25;
+    flame.userData.wide = 1.7;
+    group.add(flame);
+  }
+  scene.add(group);
+  return group;
+}
+
+// 확 붙었다가 끝날 때 잦아든다.
+function syncGroundFire(b) {
+  const age = b.age - BLOB_FLIGHT;
+  const grow = clamp(age / 0.2, 0.05, 1) * clamp((FIRE_LINGER - age) / 0.8, 0.01, 1);
+  for (const obj of b.fire.children) {
+    const s = (obj.userData.size || 1) * grow;
+    obj.scale.set(s * (obj.userData.wide || 1), s, s);
+  }
+}
+
+function lavaLaunch(p, dx, dz) {
+  const m = Math.hypot(dx, dz);
+  const nx = m > 0.01 ? dx / m : 1;
+  const nz = m > 0.01 ? dz / m : 0;
+  p.vx = nx * LAVA_PUSH;
+  p.vz = nz * LAVA_PUSH;
+  p.vy = LAVA_LIFT;
+  p.airborne = true;
+  p.onSlope = false;
+  p.wasHit = true;
+  p.dashLock = false;
+  armBounce(p, p.vx, p.vz);
+  if (p.scheme === "mouse") punch(0.7, nx, nz);
+  p.wobble = 1;
+  sound.sizzle(nearness(p.x, p.z));
+  burst("spark", p.x, p.y + 0.3, p.z, 14);
+  p.burn =Math.min(100, p.burn + LAVA_BURN);
+  if (p.burn >= 100) eliminate(p, "burn");
+}
+
+function landBlob(b) {
+  b.landed = true;
+  b.magma.visible = false;
+  b.mark.visible = false;
+  b.fire = makeGroundFire(b.to);
+  sound.boom(nearness(b.to.x, b.to.z));
+  burst("spark", b.to.x, b.to.y + 0.4, b.to.z, 16);
+  burst("dust", b.to.x, b.to.y + 0.3, b.to.z, 8);
+  for (const p of state.players) {
+    if (p.eliminated || Math.abs(p.y - b.to.y) > 2.2) continue;
+    const dx = p.x - b.to.x;
+    const dz = p.z - b.to.z;
+    if (Math.hypot(dx, dz) <= BLOB_RADIUS + RADIUS) lavaLaunch(p, dx, dz);
+  }
+}
+
+function tickBlobs(dt) {
+  if (!state.lava) return;
+  if (state.elapsed >= flood.nextBlob) {
+    const to = pickBlobTarget();
+    if (to) {
+      spawnBlob(to);
+      flood.nextBlob = state.elapsed + lerp(BLOB_SLOW, BLOB_FAST, clamp(state.elapsed / BLOB_RAMP, 0, 1));
+    }
+  }
+  for (let i = blobs.length - 1; i >= 0; i--) {
+    const b = blobs[i];
+    b.age += dt;
+    if (!b.landed) {
+      const t = Math.min(1, b.age / BLOB_FLIGHT);
+      const u = 1 - t;
+      b.magma.position.set(0, 0, 0)
+        .addScaledVector(b.from, u * u)
+        .addScaledVector(b.apex, 2 * u * t)
+        .addScaledVector(b.to, t * t);
+      b.magma.rotation.x += 3.8 * dt;
+      b.magma.rotation.y += 2.8 * dt;
+      b.shade.scale.setScalar(Math.max(0.01, t));
+      if (t >= 1) landBlob(b);
+    }
+    if (b.landed) {
+      if (b.age >= BLOB_FLIGHT + FIRE_LINGER) {
+        removeBlob(b);
+        blobs.splice(i, 1);
+        continue;
+      }
+      syncGroundFire(b);
+    }
+  }
 }
 
 function brake(p, rate, dt) {
@@ -832,7 +1280,7 @@ function moveBody(p, dt) {
   } else if (!p.airborne && p.holding && p.bonkState === "normal") {
     const wish = WALK * clamp(p.moveScale, 0, 1);
     accelTowards(p, p.aimX * wish, p.aimZ * wish, dt);
-  } else if (!p.dashLock) {
+  } else if (!p.dashLock && !p.onSlope) {
     brake(p, p.airborne ? BRAKE_AIR : BRAKE, dt);
   }
 
@@ -867,15 +1315,35 @@ function moveBody(p, dt) {
   if (p.airborne) p.y += p.vy * dt;
 
   const floor = findFloor(p.x, p.z, p.y);
-  if (supported(p.y, floor, p.airborne, p.vy)) {
+  if (floor && floor.steep && p.vy <= 0.2 && p.y <= floor.y + 0.45 && p.y >= floor.y - 1.2) {
+    const h = Math.hypot(floor.nx, floor.nz) || 1;
+    const slope = Math.acos(clamp(floor.ny, 0, 1));
+    const slide = GRAVITY * Math.sin(slope);
+    p.vx += (floor.nx / h) * slide * dt;
+    p.vz += (floor.nz / h) * slide * dt;
+    p.x += (floor.nx / h) * slide * dt * dt;
+    p.z += (floor.nz / h) * slide * dt * dt;
+    const landed = findFloor(p.x, p.z, p.y + 0.4) || floor;
+    p.y = landed.y;
+    p.vy = 0;
+    p.onSlope = true;
+    if (!p.airborne) {
+      p.airborne = true;
+      p.fallFrom = p.y;
+    }
+  } else if (supported(p.y, floor, p.airborne, p.vy)) {
+    p.onSlope = false;
     p.y = floor.y;
     p.vy = 0;
     p.airborne = false;
     p.fallFrom = p.y;
   } else if (!p.airborne) {
+    p.onSlope = false;
     p.airborne = true;
     p.vy = Math.min(p.vy, 0);
     p.fallFrom = p.y;
+  } else {
+    p.onSlope = false;
   }
   if (p.airborne && p.fallFrom - p.y > FALL_DEPTH) eliminate(p, "fell");
   return floor;
@@ -1006,13 +1474,27 @@ function decideBot(p) {
   const lava = onLava(p, floor);
   const center = state.lava ? state.lava.pos_m : [0, 0, 0];
   if (!lava && p.wasFlee) cancelHold(p);
-  p.wasFlee = lava || p.burn > 50;
+  const dx = p.x - center[0];
+  const dz = p.z - center[2];
+  const m = Math.hypot(dx, dz) || 1;
+  // 땅불이나 곧 떨어질 자리에 있으면 림을 따라 비켜난다.
+  const hot = !lava && blobs.find((b) => (b.landed || b.age > 1) && Math.hypot(p.x - b.to.x, p.z - b.to.z) < BLOB_RADIUS + 0.5);
+  if (hot) {
+    const side = (p.x - hot.to.x) * -dz + (p.z - hot.to.z) * dx >= 0 ? 1 : -1;
+    p.wasFlee = true;
+    p.wantX = (-dz / m) * side;
+    p.wantZ = (dx / m) * side;
+    p.wantHold = true;
+    p.releaseNow = false;
+    p.forceWalk = true;
+    return;
+  }
+  p.wasFlee = lava || (p.burn > 50 && m < 19.5);
   if (p.wasFlee) {
-    const dx = p.x - center[0];
-    const dz = p.z - center[2];
-    const m = Math.hypot(dx, dz) || 1;
-    p.wantX = dx / m;
-    p.wantZ = dz / m;
+    // 가장자리 근처에서는 바깥으로 뛰어내리지 않고 림을 따라 돈다.
+    const edge = m > 20.5;
+    p.wantX = edge ? -dz / m : dx / m;
+    p.wantZ = edge ? dx / m : dz / m;
     p.wantHold = true;
     p.releaseNow = false;
     p.forceWalk = true;
@@ -1036,8 +1518,10 @@ function decideBot(p) {
   const ax = target.x - center[0];
   const az = target.z - center[2];
   const am = Math.hypot(ax, az) || 1;
-  const standX = target.x + (ax / am) * 2.2;
-  const standZ = target.z + (az / am) * 2.2;
+  // 상대의 바깥쪽에 서서 용암으로 밀되, 림 끝을 넘어가지는 않는다.
+  const standR = Math.min(am + 2.2, FLOOD_EDGE - 1);
+  const standX = center[0] + (ax / am) * standR;
+  const standZ = center[2] + (az / am) * standR;
   const sd = Math.hypot(standX - p.x, standZ - p.z);
   if (sd > 1.2) {
     let ox = (standX - p.x) / sd;
@@ -1074,7 +1558,10 @@ function updateBot(p) {
     p.aimX = p.wantX;
     p.aimZ = p.wantZ;
     p.yaw = Math.atan2(p.aimZ, p.aimX);
-    releaseBonk(p);
+    // 빗나가면 낭떠러지로 나갈 방향이면 돌진하지 않는다.
+    const ahead = findFloor(p.x + p.aimX * 2.8, p.z + p.aimZ * 2.8, p.y);
+    if (ahead && ahead.y > p.y - 3) releaseBonk(p);
+    else cancelHold(p);
     return;
   }
   if (p.wantHold && !p.holding && canBonk(p)) startHold(p);
@@ -1094,6 +1581,7 @@ function updateKeys() {
 }
 
 function step(dt) {
+  tickFlood();
   for (const p of state.players) {
     if (p.eliminated) continue;
     if (p.holding) p.holdTime += dt;
@@ -1110,7 +1598,11 @@ function step(dt) {
   }
   updateKeys();
   const floors = new Map();
-  for (const p of state.players) floors.set(p, moveBody(p, dt));
+  for (const p of state.players) {
+    if (p.eliminated) continue;
+    p.floor = moveBody(p, dt);
+    floors.set(p, p.floor);
+  }
   separate();
   for (const p of state.players) {
     if (p.bonkState !== "bonking" || p.eliminated) continue;
@@ -1119,33 +1611,57 @@ function step(dt) {
     }
   }
   for (const p of state.players) finishDash(p, dt);
+  tickBlobs(dt);
   for (const p of state.players) {
     if (p.eliminated) continue;
     const floor = floors.get(p);
+    // 넘친 용암에 닿으면 림 바깥쪽으로 튕긴다.
+    if (flood.over > 0 && floor && floor.lava && !p.airborne) {
+      lavaLaunch(p, p.x - state.lava.pos_m[0], p.z - state.lava.pos_m[2]);
+      if (p.eliminated) continue;
+    }
     p.burn = clamp(p.burn + burnRate(p, floor) * dt, 0, 100);
     if (p.burn >= 100) eliminate(p, "burn");
   }
   checkWin();
-  if (state.phase === "playing") {
-    state.elapsed += dt;
-    if (state.elapsed >= ROUND_SECONDS && state.phase === "playing") {
-      let best = null;
-      let bestD = Infinity;
-      const c = state.lava ? state.lava.pos_m : [0, 0, 0];
-      for (const p of alive()) {
-        const d = (p.x - c[0]) ** 2 + (p.z - c[2]) ** 2;
-        if (d < bestD) {
-          bestD = d;
-          best = p;
-        }
-      }
-      endRound(best, "time");
+  if (state.phase === "playing") state.elapsed += dt;
+}
+
+// 탄 장작은 숯이 되어 무너지고, 떨어진 장작은 돌면서 작아진다.
+function syncDeath(p, dt) {
+  p.deathT += dt;
+  const t = p.deathT / 1.1;
+  p.mesh.visible = t < 1;
+  if (!p.mesh.visible) return;
+  if (p.reason === "burn") {
+    for (const mat of p.mesh.userData.mats || []) {
+      mat.color.multiplyScalar(Math.exp(-7 * dt));
+      mat.emissiveIntensity *= Math.exp(-7 * dt);
     }
+    const s = 1 - t * t;
+    p.mesh.scale.set(1 + t * 0.35, Math.max(0.02, s), 1 + t * 0.35);
+  } else {
+    p.mesh.position.y -= (6 + t * 12) * dt;
+    p.mesh.rotation.y += 11 * dt;
+    p.mesh.scale.setScalar(Math.max(0.02, 1 - t));
   }
 }
 
+function faceFor(p, power) {
+  if (state.phase === "roundover") return "happy";
+  if (p.wasHit && p.airborne) return "ouch";
+  if (p.smugT > 0) return "happy";
+  if (p.burn > 35) return "panic";
+  if (p.bonkState === "bonking" || power > 0.4) return "angry";
+  return "normal";
+}
+
 function syncMesh(p, dt) {
-  if (p.eliminated) return;
+  syncRing(p);
+  if (p.eliminated) {
+    syncDeath(p, dt);
+    return;
+  }
   p.mesh.visible = true;
   p.mesh.position.set(p.x, p.y, p.z);
   // 모델 정면은 요 -90 때문에 그룹의 -X다. Three.js Y회전은 -X를 (-cos, sin)으로 보내므로 π를 뺀다.
@@ -1164,12 +1680,19 @@ function syncMesh(p, dt) {
     }
     ud.mixer.update(dt || 0);
   }
-  const burnT = p.burn / 100;
-  if (p.mesh.userData.wood) {
-    p.mesh.userData.wood.color.set(p.color).lerp(new THREE.Color("#2a1a14"), burnT * 0.75);
-  }
-  const squash = p.bonkState === "charging" ? 0.85 : p.bonkState === "bonking" ? 1.08 : 1;
-  p.mesh.scale.set(1, squash, 1);
+  p.wobble = Math.max(0, p.wobble - dt * 1.8);
+  p.smugT = Math.max(0, p.smugT - dt);
+  const power = p.holding ? bonkPower(p.holdTime) : p.bonkState === "charging" ? p.power : 0;
+  // 힘을 모으면 웅크리고, 돌진하면 늘어나고, 맞으면 출렁인다.
+  const squash = (p.bonkState === "charging" ? 0.76 : p.bonkState === "bonking" ? 1.14 : 1 - power * 0.12)
+    * (1 + Math.sin(p.wobble * 20) * 0.2 * p.wobble);
+  const wide = 1 / Math.sqrt(squash);
+  p.mesh.scale.set(wide, squash, wide);
+  const lean = p.bonkState === "bonking" ? 0.45 : p.bonkState === "charging" ? -0.25 : p.wasHit && p.airborne ? -0.4 : 0;
+  p.mesh.rotation.z += (lean - p.mesh.rotation.z) * (1 - Math.exp(-25 * dt));
+  if (state.phase === "roundover") p.mesh.position.y += Math.abs(Math.sin(state.time * 6)) * 0.45;
+  setFace(ud.face, faceFor(p, power), dt);
+  syncFire(p);
 }
 
 function updateCamera(dt) {
@@ -1194,26 +1717,81 @@ function updateCamera(dt) {
   camera.lookAt(lookAt);
 }
 
+function mugSvg(color, mood) {
+  const eye = (x) => mood === "out"
+    ? `<path d="M${x - 4} 24l8 8m0-8l-8 8" stroke="#1a0d08" stroke-width="3"/>`
+    : `<circle cx="${x}" cy="28" r="${mood === "panic" ? 7 : 5.5}" fill="#fff" stroke="#1a0d08" stroke-width="1.5"/><circle cx="${x}" cy="28" r="2.6" fill="#1a0d08"/>`;
+  const mouth = mood === "panic" ? `<ellipse cx="30" cy="43" rx="5" ry="4" fill="#5a1c10"/>` : `<path d="M24 44q6-5 12 0" fill="none" stroke="#5a1c10" stroke-width="2.5"/>`;
+  return `<svg viewBox="0 0 60 60"><rect x="8" y="5" width="44" height="50" rx="8" fill="#6b3d1e" stroke="#1a0d08" stroke-width="3"/>`
+    + `<rect x="15" y="10" width="30" height="43" rx="5" fill="#d99a5b"/><rect x="5" y="10" width="50" height="9" rx="3" fill="${color}" stroke="#1a0d08" stroke-width="2.5"/>`
+    + `${eye(22)}${eye(38)}${mouth}</svg>`;
+}
+
+// 화면 밖에 있는 상대를 가장자리 화살표로 알린다.
+function drawMarks() {
+  const marks = document.getElementById("marks");
+  if (marks.children.length !== state.players.length) {
+    marks.innerHTML = state.players.map((p) => `<span style="--c:${p.color}"></span>`).join("");
+  }
+  state.players.forEach((p, i) => {
+    const el = marks.children[i];
+    tmp.set(p.x, p.y + 1, p.z).applyMatrix4(camera.matrixWorldInverse);
+    const behind = tmp.z > 0;
+    tmp.applyMatrix4(camera.projectionMatrix);
+    let x = behind ? -tmp.x : tmp.x;
+    let y = behind ? -tmp.y : tmp.y;
+    const far = Math.max(Math.abs(x), Math.abs(y));
+    const show = !p.eliminated && state.phase !== "roundover" && (behind || far > 1);
+    el.style.display = show ? "block" : "none";
+    if (!show) return;
+    x *= 0.93 / far;
+    y *= 0.9 / far;
+    el.style.left = `${(x + 1) * 50}%`;
+    el.style.top = `${(1 - y) * 50}%`;
+    el.style.transform = `translate(-50%, -50%) rotate(${Math.atan2(-y * window.innerHeight, x * window.innerWidth)}rad)`;
+  });
+}
+
 function drawHud() {
   const count = document.getElementById("count");
-  const timer = document.getElementById("timer");
   const bars = document.getElementById("bars");
   if (!count) return;
-  count.textContent = state.phase === "countdown" ? String(Math.max(1, Math.ceil(state.countdown))) : "";
-  timer.textContent = state.phase === "playing" ? String(Math.max(0, Math.ceil(ROUND_SECONDS - state.elapsed))) : "";
-  bars.innerHTML = state.players
-    .filter((p) => !p.eliminated)
-    .map((p) => `<div class="bar">${p.name}<i style="width:${p.burn}%;background:${p.color}"></i></div>`)
-    .join("");
+  const now = state.phase === "countdown" ? String(Math.max(1, Math.ceil(state.countdown))) : "";
+  if (count.textContent !== now) {
+    count.textContent = now;
+    if (now) sound.tick();
+    else if (state.phase === "playing") sound.go();
+  }
+  const banner = document.getElementById("banner");
+  const spill = state.phase === "playing" && flood.over > 0 && state.elapsed < FLOOD_FULL + 2.4;
+  if (spill !== banner.classList.contains("on")) {
+    banner.classList.toggle("on", spill);
+    if (spill) sound.flood();
+  }
+  if (bars.children.length !== state.players.length) {
+    bars.innerHTML = state.players
+      .map((p) => `<div class="bar" style="--c:${p.color}"><span class="mug"></span><b>${p.name}</b><u><i></i></u></div>`)
+      .join("");
+  }
+  state.players.forEach((p, i) => {
+    const bar = bars.children[i];
+    const mood = p.eliminated ? "out" : p.burn > 35 ? "panic" : "normal";
+    if (bar.dataset.mood !== mood) {
+      bar.dataset.mood = mood;
+      bar.querySelector(".mug").innerHTML = mugSvg(p.color, mood);
+    }
+    bar.querySelector("i").style.width = `${p.eliminated ? 0 : p.burn}%`;
+  });
+  drawMarks();
   if (state.phase === "roundover" && !overlay.querySelector(".panel")) {
     const winner = state.players.find((p) => p.id === state.winnerId);
     const title = winner ? `${winner.name} 승` : "무승부";
-    const sub = state.endReason === "time" ? "시간에 용암에 더 가까웠습니다." : winner ? "마지막 장작입니다." : "둘 다 쓰러졌습니다.";
+    const sub = winner ? "마지막 장작입니다." : "모두 쓰러졌습니다.";
     const lines = state.players
       .map((p) => `${p.name} · ${p.eliminated ? (p.reason === "fell" ? "떨어짐" : "불에 탐") : "남음"}`)
-      .join("<br>");
+      .join(" &nbsp; ");
     show(
-      `${hudShell()}<div class="panel"><h1 style="font-size:40px">${title}</h1><p class="sub">${sub}</p><p class="help">${lines}</p><button id="back" type="button">메뉴</button></div>`,
+      `${hudShell()}<div class="panel result"><h1 class="end-title">${title}</h1><p class="sub">${sub}</p><p class="help">${lines}</p><div class="actions"><button class="primary" id="back" type="button">메뉴로</button></div></div>`,
       true
     );
     document.getElementById("back").onclick = () => openMenu();
@@ -1223,18 +1801,22 @@ function drawHud() {
 
 function openMenu() {
   state.phase = "menu";
-  const name = (state.bundle && state.bundle.name) || "map";
+  resetHazards();
   show(
-    `${hudShell()}<div class="panel">
+    `${hudShell()}<div class="panel menu">
+      <p class="kicker">화산 위의 장작</p>
       <h1>BONKFIRE</h1>
-      <p class="sub">맵 「${name}」. 장작을 용암에 넣거나 밖으로 떨어뜨리세요.</p>
-      <button type="button" data-kind="bots1">봇 1명</button>
-      <button type="button" data-kind="bots3">봇 3명</button>
-      <button type="button" data-kind="local2">같은 화면 2인</button>
-      <p class="help">마우스 왼쪽을 누른 채 화면의 커서 쪽으로 걷습니다. 떼면 BONK.<br>
-      0.15초 이하는 약하고, 0.5초 이상은 셉니다. 맞은 쪽은 밀리고, 때린 쪽은 20% 반대로 밀립니다.<br>
-      2인: 방향키는 카메라 기준, 스페이스를 눌렀다 뗍니다. 카메라는 1번 장작을 따라갑니다.<br>
-      용암 위는 타고, 다리·가장자리는 안전합니다. 발 밑이 없으면 떨어집니다. F 전체 화면.</p>
+      <p class="sub">상대를 용암에 넣거나, 림 밖으로 밀어 내세요.</p>
+      <div class="actions">
+        <button class="primary" type="button" data-kind="bots1">봇 1명과 시작</button>
+        <button type="button" data-kind="bots3">봇 3명</button>
+        <button type="button" data-kind="local2">같은 화면 2인</button>
+      </div>
+      <div class="help">
+        <span>마우스를 누른 채 커서를 향해 걷고, 떼면 BONK.</span>
+        <span>짧게 누르면 약하고, 0.5초 이상이면 셉니다.</span>
+        <span>2인은 방향키와 스페이스. F는 전체 화면, M은 소리 끄기.</span>
+      </div>
     </div>`,
     true
   );
@@ -1247,8 +1829,12 @@ function startMatch(kind) {
   const local = kind === "local2";
   const count = kind === "bots3" ? 4 : 2;
   const names = local ? ["나", "친구"] : ["나", "봇", "봇 2", "봇 3"];
-  for (const p of state.players) p.mesh.removeFromParent();
+  for (const p of state.players) {
+    p.mesh.removeFromParent();
+    p.ring.removeFromParent();
+  }
   state.players = [];
+  state.freeze = 0;
   const spots = spawns();
   for (let i = 0; i < count; i++) {
     let scheme = "bot";
@@ -1261,7 +1847,7 @@ function startMatch(kind) {
   state.winnerId = -1;
   state.endReason = "";
   state.countdown = 3;
-  state.elapsed = 0;
+  resetHazards();
   state.phase = "countdown";
   placeAll();
   show(hudShell(), false);
@@ -1285,9 +1871,12 @@ function loop(now) {
       }
     }
   } else if (state.phase === "playing") {
-    step(dt);
+    if (state.freeze > 0) state.freeze -= dt;
+    else step(dt);
   }
   for (const p of state.players) syncMesh(p, dt);
+  tickParticles(dt);
+  tickFireMats();
   for (const card of state.cards) {
     card.age += dt;
     const t = card.age / 0.26;
@@ -1313,7 +1902,9 @@ window.render_game_to_text = () =>
     coordinate: "glTF meters, +x east, +y up, -z north",
     mode: state.phase,
     map: state.bundle && state.bundle.name,
-    timeLeft: state.phase === "playing" ? Math.max(0, ROUND_SECONDS - state.elapsed) : null,
+    elapsed: Math.round(state.elapsed * 10) / 10,
+    lava: { y: Math.round(flood.y * 100) / 100, r: Math.round(flood.r * 100) / 100, over: flood.over },
+    blobs: blobs.map((b) => ({ x: b.to.x, y: b.to.y, z: b.to.z, landed: b.landed })),
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -1338,6 +1929,7 @@ window.advanceTime = (ms) => {
   else renderer.render(scene, camera);
 };
 
+window.addEventListener("pointerdown", wakeSound);
 canvas.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   mouse.x = e.clientX;
@@ -1361,6 +1953,8 @@ window.addEventListener("keydown", (e) => {
   keys.add(e.code);
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
+  wakeSound();
+  if (e.code === "KeyM") toggleMute();
   if (e.code === "KeyF") {
     if (!document.fullscreenElement) canvas.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
@@ -1379,7 +1973,9 @@ requestAnimationFrame(loop);
 loadMap().then(async (ok) => {
   if (!ok) return;
   if (bootStatus) bootStatus.textContent = "통나무와 BONK 그림을 확인합니다.";
-  await loadLogMesh();
+  setupParticles(scene);
+  await loadLog();
   await loadBonkTex();
+  await loadFire();
   openMenu();
 });
