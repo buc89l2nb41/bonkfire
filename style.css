@@ -62,6 +62,32 @@ html, body {
   .panel.menu { left: 4%; transform: translateY(-50%); width: 400px; }
 }
 
+/* 낮은 화면에서는 간판 안에서 넘겨 본다 */
+.panel.menu, .panel.guide { max-height: calc(100% - 20px); overflow-y: auto; }
+
+.panel.guide { width: min(980px, calc(100% - 24px)); padding: 18px 22px; }
+.guide .sub { margin-top: 8px; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.cards figure {
+  margin: 0;
+  overflow: hidden;
+  background: #fff8ea;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  color: var(--ink);
+}
+
+.cards svg { display: block; width: 100%; border-bottom: 3px solid var(--ink); }
+.cards figcaption { padding: 7px 8px 9px; font-size: 13px; font-weight: 700; line-height: 1.35; word-break: keep-all; }
+.cards b { display: block; font-size: 16px; font-weight: 900; }
+
 .panel.result {
   top: auto;
   bottom: 22px;
@@ -237,7 +263,19 @@ button:focus-visible {
   paint-order: stroke fill;
 }
 
+/* 여기를 넘으면 불이 번진다 */
+.bar u::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fff;
+}
+
 .bar u {
+  position: relative;
   display: block;
   height: 13px;
   overflow: hidden;
@@ -300,10 +338,15 @@ button:focus-visible {
   color: var(--ink);
   font-size: 15px;
   font-weight: 800;
-  white-space: nowrap;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  text-align: center;
+  word-break: keep-all;
 }
 
 #watch:empty { display: none; }
+#watch.hot { background: var(--red); color: #fff; font-size: 18px; }
 
 #count { font-size: clamp(96px, 18vw, 148px); line-height: 1; }
 #count:empty { display: none; }

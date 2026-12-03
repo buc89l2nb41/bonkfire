@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { LOG_HEIGHT, loadLog, makeLogBody, setFace } from "./log.js";
 import { buildTerrain, floorUnder, bodyBlocked, pushFromWalls } from "./terrain.js";
 import { net, connect, leave, send, isHost, mine, sendState, receiveState, sampleState } from "./online.js";
+import { guideCards } from "./guide.js";
 import { setupParticles, burst, tickParticles, wakeSound, toggleMute, sound } from "./juice.js";
 import { setupVolcanic, volcanicMaterial, addLavaLook, makeLavaSheet, SHEET_FLAT, resizeVolcanic, renderVolcanic, tuneResolution, volcanicOn } from "./volcanic.js";
 
@@ -47,6 +48,7 @@ const LAVA_LIFT = 5;
 const LAVA_BURN = 20;
 const COOL_WEAK = 30;
 const COOL_STRONG = 60;
+const COOL_WALL = 30;
 const SPREAD_FROM = 50;
 const SPREAD_SLOW = 2;
 const SPREAD_FAST = 6;
@@ -440,6 +442,8 @@ function bounceOff(p, wall) {
   p.incX = p.vx;
   p.incZ = p.vz;
   p.armedUntil = state.time + 1.35;
+  // 벽에 세게 부딪힐수록 불이 많이 꺼진다. 벽에 대고 연타하는 것은 세지 않는다.
+  if (state.time - p.lastWall >= 1) p.burn = Math.max(0, p.burn - COOL_WALL * Math.min(1, speed / 22));
   p.lastWall = state.time;
   p.dashLock = false;
   p.wobble = Math.max(p.wobble, 0.6);
@@ -1877,9 +1881,12 @@ function drawHud() {
     if (spill) sound.flood();
   }
   const seen = state.phase === "playing" && viewed();
-  const watching = seen && seen.scheme !== "mouse" ? `${seen.name} 보는 중 · 클릭하면 다음 장작` : "";
+  const hot = !!seen && seen.scheme === "mouse" && !seen.eliminated && seen.burn >= SPREAD_FROM;
+  const tip = hot ? "불이 번집니다! BONK를 맞히거나 벽에 부딪혀 끄세요"
+    : seen && seen.scheme !== "mouse" ? `${seen.name} 보는 중 · 클릭하면 다음 장작` : "";
   const watch = document.getElementById("watch");
-  if (watch.textContent !== watching) watch.textContent = watching;
+  if (watch.textContent !== tip) watch.textContent = tip;
+  watch.classList.toggle("hot", hot);
   if (bars.children.length !== state.players.length) {
     bars.innerHTML = state.players
       .map((p) => `<div class="bar" style="--c:${p.color}"><span class="mug"></span><b>${p.name}</b><u><i></i></u></div>`)
@@ -2018,11 +2025,11 @@ function openMenu() {
         <button class="primary" type="button" data-kind="bots1">봇 1명과 시작</button>
         <button type="button" data-kind="bots3">봇 3명</button>
         <button type="button" id="online">온라인 대전</button>
+        <button type="button" id="guide">게임 방법</button>
       </div>
       <dl class="how">
         <dt>마우스 누르기</dt><dd>커서 쪽으로 걷기</dd>
         <dt>마우스 떼기</dt><dd>BONK! 길게 누르면 강타</dd>
-        <dt>불 게이지</dt><dd>BONK를 맞히면 줄어듦</dd>
         <dt>F / M</dt><dd>전체 화면 / 소리 끄기</dd>
       </dl>
     </div>`,
@@ -2032,6 +2039,20 @@ function openMenu() {
     btn.onclick = () => startMatch(btn.dataset.kind);
   });
   document.getElementById("online").onclick = () => goOnline();
+  document.getElementById("guide").onclick = () => openGuide();
+}
+
+function openGuide() {
+  show(
+    `${hudShell()}<div class="panel guide">
+      <h1 class="end-title">게임 방법</h1>
+      <p class="sub">마지막까지 남은 장작이 이깁니다.</p>
+      <div class="cards">${guideCards(FLOOD_FULL)}</div>
+      <div class="actions"><button class="primary" id="back" type="button">메뉴로</button></div>
+    </div>`,
+    true
+  );
+  document.getElementById("back").onclick = () => openMenu();
 }
 
 // ids는 온라인 참가자 번호다. 모두 같은 순서로 앉아야 자리와 색이 맞는다.
