@@ -262,6 +262,12 @@ async function loadMap() {
     if (volcanic) addLavaLook(scene, lavaLight, state.lava);
     else lavaLight.position.set(state.lava.pos_m[0], state.lava.pos_m[1] + 1.5, state.lava.pos_m[2]);
     state.focus.set(state.lava.pos_m[0], 3, state.lava.pos_m[2]);
+    // 다리를 받치는 기둥은 속이 비어 있다. 안에 갇히지 않게 속까지 찬 기둥으로 친다.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        state.rocks.push({ x: state.lava.pos_m[0] + sx * 9 * Math.SQRT1_2, z: state.lava.pos_m[2] + sz * 9 * Math.SQRT1_2, r: 1, top: 3.5 });
+      }
+    }
     flood.sheet = makeLavaSheet();
     flood.sheet.visible = false;
     scene.add(flood.sheet);
@@ -397,6 +403,30 @@ function blockedAt(x, z, y) {
   return bodyBlocked(state.terrain, x, z, y + STEP + 0.1, y + HEAD);
 }
 
+// 다리 끝 밑은 바닥과 널 사이가 키보다 낮아 몸이 낀다. 그 틈을 막고 가까운 쪽으로 밀어낸다.
+const GAP_R = 14.2;
+const GAP_HALF = 1.7;
+function pushFromGap(p) {
+  if (!state.lava || p.y > rimTop().y - 0.5) return null;
+  const dx = p.x - state.lava.pos_m[0];
+  const dz = p.z - state.lava.pos_m[2];
+  const sx = dx < 0 ? -1 : 1;
+  const sz = dz < 0 ? -1 : 1;
+  // 다리는 X자라서, 가까운 다리를 따라 잰 거리와 옆으로 벗어난 거리로 바꾼다.
+  const r = (Math.abs(dx) + Math.abs(dz)) * Math.SQRT1_2;
+  const side = (Math.abs(dz) - Math.abs(dx)) * Math.SQRT1_2;
+  const deepIn = r - GAP_R;
+  const deepSide = GAP_HALF - Math.abs(side);
+  if (deepIn <= 0 || deepSide <= 0 || r > rimTop().r) return null;
+  const inward = deepIn < deepSide;
+  const s = side < 0 ? -1 : 1;
+  const nx = (inward ? -sx : -sx * s) * Math.SQRT1_2;
+  const nz = (inward ? -sz : sz * s) * Math.SQRT1_2;
+  p.x += nx * (inward ? deepIn : deepSide);
+  p.z += nz * (inward ? deepIn : deepSide);
+  return { nx, nz };
+}
+
 // 옆으로 움직이고, 막히면 막은 쪽에서 미는 방향을 돌려준다.
 function slideBody(p, dx, dz) {
   const x = p.x;
@@ -415,6 +445,8 @@ function slideBody(p, dx, dz) {
     p.x += wall.nx * gap;
     p.z += wall.nz * gap;
   }
+  const gap = pushFromGap(p);
+  if (gap) return gap;
   // 이미 낀 상태면 빠져나갈 수 있게 막지 않는다.
   if (!stuck && blockedAt(p.x, p.z, p.y)) {
     const m = Math.hypot(dx, dz);
