@@ -10,6 +10,8 @@ const RELAY = new Set(["s", "hit", "blob", "out", "over"]);
 const wss = new WebSocketServer({ port: PORT, maxPayload: 4096, perMessageDeflate: false });
 let clients = [];
 let nextId = 1;
+// 빈자리를 봇으로 채울지. 방에 있는 누구나 바꾼다.
+let bots = true;
 
 const inMatch = () => clients.filter((c) => c.playing);
 
@@ -21,7 +23,7 @@ function send(to, msg) {
 function sendRoom() {
   const playing = inMatch();
   const host = (playing[0] || clients[0] || { id: 0 }).id;
-  send(clients, { t: "room", ids: clients.map((c) => c.id), playing: playing.length > 0, host });
+  send(clients, { t: "room", ids: clients.map((c) => c.id), names: clients.map((c) => c.name), bots, playing: playing.length > 0, host });
 }
 
 function dropFromMatch(c) {
@@ -35,7 +37,7 @@ wss.on("connection", (ws) => {
     ws.close(4000, "full");
     return;
   }
-  const me = { id: nextId++, ws, playing: false, seen: Date.now(), alive: true };
+  const me = { id: nextId++, name: "", ws, playing: false, seen: Date.now(), alive: true };
   clients.push(me);
   send([me], { t: "hello", id: me.id });
   sendRoom();
@@ -51,7 +53,13 @@ wss.on("connection", (ws) => {
     }
     if (!msg) return;
     me.seen = Date.now();
-    if (msg.t === "start" && clients.length >= 2 && !inMatch().length) {
+    if (msg.t === "me") {
+      me.name = String(msg.name || "").slice(0, 8);
+      sendRoom();
+    } else if (msg.t === "bots" && !inMatch().length) {
+      bots = !!msg.on;
+      sendRoom();
+    } else if (msg.t === "start" && clients.length >= 2 && !inMatch().length) {
       for (const c of clients) {
         c.playing = true;
         c.seen = Date.now();

@@ -157,7 +157,21 @@ h1.end-title {
   white-space: nowrap;
 }
 
-.how dd { margin: 0; }
+.how dd { margin: 0; min-width: 0; }
+.how label { cursor: pointer; }
+
+.how input { accent-color: var(--red); }
+
+#name {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+}
 
 button {
   display: block;
@@ -214,6 +228,7 @@ button:focus-visible {
 
 .bar b {
   display: block;
+  white-space: nowrap;
   font-size: 15px;
   font-weight: 900;
   line-height: 1.3;

@@ -5,14 +5,18 @@ const SEND_EVERY = 50;
 const DELAY = 100;
 const STATES = ["normal", "charging", "bonking", "recovery"];
 
-export const net = { id: 0, host: 0, ids: [], playing: false, match: false };
+const EMPTY = { id: 0, host: 0, ids: [], names: [], bots: true, playing: false, match: false };
+// 경기 밖에서도 보내는 소식
+const LOBBY = ["start", "me", "bots"];
+
+export const net = { ...EMPTY };
 let ws = null;
 let lastSend = 0;
 
 export function leave() {
   const old = ws;
   ws = null;
-  Object.assign(net, { id: 0, host: 0, ids: [], playing: false, match: false });
+  Object.assign(net, EMPTY);
   if (old) old.close();
 }
 
@@ -24,7 +28,11 @@ export function connect(onMessage, onClose) {
     if (ws !== sock) return;
     const msg = JSON.parse(e.data);
     if (msg.t === "hello") net.id = msg.id;
-    if (msg.t === "room") Object.assign(net, { ids: msg.ids, playing: msg.playing, host: msg.host });
+    if (msg.t === "room") {
+      // 이름은 화면에 HTML로 들어가므로 태그가 될 글자를 뺀다.
+      const names = (msg.names || []).map((n) => String(n).replace(/[<>&"']/g, "").trim());
+      Object.assign(net, { ids: msg.ids, names, bots: msg.bots !== false, playing: msg.playing, host: msg.host });
+    }
     onMessage(msg);
   };
   sock.onclose = (e) => {
@@ -35,7 +43,7 @@ export function connect(onMessage, onClose) {
 }
 
 export function send(msg) {
-  if (ws && ws.readyState === 1 && (net.match || msg.t === "start")) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === 1 && (net.match || LOBBY.includes(msg.t))) ws.send(JSON.stringify(msg));
 }
 
 export const isHost = () => !net.match || net.host === net.id;

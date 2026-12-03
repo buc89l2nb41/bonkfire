@@ -1631,6 +1631,10 @@ function step(dt) {
   tickFlood();
   for (const p of state.players) {
     if (p.eliminated || !mine(p)) continue;
+    if (p.scheme === "gone") {
+      eliminate(p, "left");
+      continue;
+    }
     // 움직일 수 없을 때 누른 마우스도, 움직일 수 있게 되면 바로 듣는다.
     if (p.scheme === "mouse" && mouse.down) startHold(p);
     if (p.holding) p.holdTime += dt;
@@ -1824,7 +1828,7 @@ function drawHud() {
     const title = winner ? `${winner.name} 승` : "무승부";
     const sub = winner ? "마지막 장작입니다." : "모두 쓰러졌습니다.";
     const lines = state.players
-      .map((p) => `${p.name} · ${p.eliminated ? (p.reason === "fell" ? "떨어짐" : "불에 탐") : "남음"}`)
+      .map((p) => `${p.name} · ${p.eliminated ? { fell: "떨어짐", burn: "불에 탐", left: "나감" }[p.reason] : "남음"}`)
       .join(" &nbsp; ");
     show(
       `${hudShell()}<div class="panel result"><h1 class="end-title">${title}</h1><p class="sub">${sub}</p><p class="help">${lines}</p><div class="actions"><button class="primary" id="back" type="button">${net.id ? "대기실로" : "메뉴로"}</button></div></div>`,
@@ -1838,27 +1842,61 @@ function drawHud() {
 function openLobby(problem = "") {
   state.phase = "lobby";
   resetHazards();
-  const count = net.ids.length;
-  const text = problem || (!net.id ? "서버에 연결하는 중입니다."
-    : net.playing ? "경기 중입니다. 끝나면 함께 할 수 있습니다."
-    : count < 2 ? "혼자 있습니다. 한 명 더 들어오면 시작할 수 있습니다."
-    : `${count}명이 모였습니다. 빈자리는 봇이 채웁니다.`);
   show(
     `${hudShell()}<div class="panel menu">
       <p class="kicker">온라인 대전</p>
       <h1>BONKFIRE</h1>
-      <p class="sub">${text}</p>
+      <p class="sub" id="lobby">${problem}</p>
+      ${problem ? "" : `<dl class="how">
+        <dt>내 이름</dt><dd><input id="name" maxlength="8" placeholder="여기에 적으세요" autocomplete="off" spellcheck="false" aria-label="내 이름"></dd>
+        <dt>빈자리</dt><dd><label><input id="bots" type="checkbox"> 봇으로 채우기</label></dd>
+        <dt>참가자</dt><dd id="who"></dd>
+      </dl>`}
       <div class="actions">
-        ${problem ? `<button class="primary" id="retry" type="button">다시 연결</button>`
-          : `<button class="primary" id="go" type="button" ${count < 2 || net.playing ? "disabled" : ""}>시작</button>`}
+        ${problem ? `<button class="primary" id="retry" type="button">다시 연결</button>` : `<button class="primary" id="go" type="button">시작</button>`}
         <button id="back" type="button">메뉴로</button>
       </div>
     </div>`,
     true
   );
   document.getElementById("back").onclick = () => openMenu();
-  if (problem) document.getElementById("retry").onclick = () => goOnline();
-  else document.getElementById("go").onclick = () => send({ t: "start" });
+  if (problem) {
+    document.getElementById("retry").onclick = () => goOnline();
+    return;
+  }
+  const name = document.getElementById("name");
+  name.value = localStorage.getItem("bonkfire-name") || "";
+  name.oninput = () => {
+    localStorage.setItem("bonkfire-name", name.value);
+    sendName();
+  };
+  document.getElementById("bots").onchange = (e) => send({ t: "bots", on: e.target.checked });
+  document.getElementById("go").onclick = () => send({ t: "start" });
+  drawLobby();
+}
+
+function sendName() {
+  send({ t: "me", name: localStorage.getItem("bonkfire-name") || "" });
+}
+
+// 이름을 적는 중에 다른 사람이 들어와도 입력칸이 지워지지 않게, 바뀐 글자만 고친다.
+function drawLobby() {
+  const count = net.ids.length;
+  document.getElementById("lobby").textContent = !net.id ? "서버에 연결하는 중입니다."
+    : net.playing ? "경기 중입니다. 끝나면 함께 할 수 있습니다."
+    : count < 2 ? "한 명 더 들어오면 시작할 수 있습니다."
+    : `${count}명이 모였습니다.`;
+  document.getElementById("who").textContent = net.ids.map((id, i) => seatName(id, i)).join(", ");
+  const bots = document.getElementById("bots");
+  bots.checked = net.bots;
+  bots.disabled = !net.id || net.playing;
+  document.getElementById("go").disabled = count < 2 || net.playing;
+}
+
+function seatName(id, i) {
+  const name = net.names[net.ids.indexOf(id)];
+  if (id === net.id) return name ? `${name} (나)` : "나";
+  return name || `상대 ${i + 1}`;
 }
 
 function goOnline() {
@@ -1868,7 +1906,8 @@ function goOnline() {
 
 function onNet(msg) {
   const playing = state.phase === "playing";
-  if (msg.t === "room" && state.phase === "lobby") openLobby();
+  if (msg.t === "hello") sendName();
+  else if (msg.t === "room" && state.phase === "lobby") drawLobby();
   else if (msg.t === "start") startMatch("online", msg.ids);
   else if (!net.match) return;
   else if (msg.t === "s") {
@@ -1888,8 +1927,8 @@ function onNet(msg) {
       net.match = false;
       openLobby();
     }
-    // 나간 사람의 장작은 봇이 이어받는다.
-    for (const p of state.players) if (p.owner === msg.id) Object.assign(p, { owner: 0, scheme: "bot" });
+    // 나간 사람의 장작은 봇이 이어받는다. 봇을 뺀 경기에서는 탈락한다.
+    for (const p of state.players) if (p.owner === msg.id) Object.assign(p, { owner: 0, scheme: net.bots ? "bot" : "gone" });
   }
 }
 
@@ -1924,7 +1963,7 @@ function openMenu() {
 // ids는 온라인 참가자 번호다. 모두 같은 순서로 앉아야 자리와 색이 맞는다.
 function startMatch(kind, ids = [0]) {
   net.match = kind === "online";
-  const count = kind === "bots1" ? 2 : 4;
+  const count = kind === "bots1" ? 2 : net.match && !net.bots ? ids.length : 4;
   for (const p of state.players) {
     p.mesh.removeFromParent();
     p.ring.removeFromParent();
@@ -1935,7 +1974,7 @@ function startMatch(kind, ids = [0]) {
   for (let i = 0; i < count; i++) {
     const human = i < ids.length;
     const me = human && ids[i] === net.id;
-    const name = me ? "나" : human ? `상대 ${i + 1}` : `봇 ${i + 1 - ids.length}`;
+    const name = human ? seatName(ids[i], i) : `봇 ${i + 1 - ids.length}`;
     const p = makePlayer(i, me ? "mouse" : human ? "net" : "bot", name, spots[i % spots.length]);
     if (human) p.owner = ids[i];
     state.players.push(p);
@@ -2046,7 +2085,8 @@ canvas.addEventListener("pointerup", (e) => {
   if (p && p.holding) releaseBonk(p);
 });
 window.addEventListener("keydown", (e) => {
-  if (e.repeat) return;
+  // 이름을 적는 동안에는 F, M이 글자다.
+  if (e.repeat || e.target.id === "name") return;
   wakeSound();
   if (e.code === "KeyM") toggleMute();
   if (e.code === "KeyF") {
