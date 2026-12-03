@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { LOG_HEIGHT, loadLog, makeLogBody, setFace } from "./log.js";
+import { buildTerrain, floorUnder, bodyBlocked, pushFromWalls } from "./terrain.js";
 import { setupParticles, burst, tickParticles, wakeSound, toggleMute, sound } from "./juice.js";
 import { setupVolcanic, volcanicMaterial, addLavaLook, makeLavaSheet, SHEET_FLAT, resizeVolcanic, renderVolcanic, volcanicOn } from "./volcanic.js";
 
@@ -21,7 +22,7 @@ const BRAKE = 20;
 const BRAKE_AIR = 15;
 const GRAVITY = 9.8;
 const HOLD_MIN = 0.15;
-const HOLD_MAX = 0.5;
+const HOLD_MAX = 1.2;
 const FALL_DEPTH = 8;
 // 용암: 차오르기 시작, 림까지 참(넘치기 시작), 림을 다 덮음 (초)
 const FLOOD_START = 5;
@@ -86,12 +87,9 @@ grad.magFilter = THREE.NearestFilter;
 grad.minFilter = THREE.NearestFilter;
 grad.needsUpdate = true;
 
-const raycaster = new THREE.Raycaster();
-const down = new THREE.Vector3(0, -1, 0);
 const tmp = new THREE.Vector3();
 const normal = new THREE.Vector3();
 
-const keys = new Set();
 const mouse = { x: 0, y: 0, down: false };
 
 const state = {
@@ -106,7 +104,8 @@ const state = {
   bundle: null,
   markers: [],
   lava: null,
-  collision: null,
+  terrain: new Map(),
+  rocks: [],
   focus: new THREE.Vector3(0, 2, 0),
   shake: 0,
   shakeDir: new THREE.Vector3(),
@@ -131,17 +130,10 @@ function cameraTarget() {
     return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
   }
   const left = alive();
-  const humans = left.filter((q) => q.scheme !== "bot");
-  const p = humans[0] || left[0];
+  const p = left.find((q) => q.scheme === "mouse") || left[0];
   if (!p) return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
   if (state.phase === "roundover") return { x: p.x, y: p.y + 0.4, z: p.z, radius: 4.5 };
-  // 둘이 하면 둘 다 담는다.
-  if (humans[1]) {
-    const q = humans[1];
-    const d = Math.hypot(q.x - p.x, q.z - p.z);
-    return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 + 1.1, z: (p.z + q.z) / 2, radius: clamp(d / 2 + 4, PLAY_RADIUS, 20) };
-  }
-  // 혼자면 가까운 상대 쪽으로 조금 당기고 물러난다.
+  // 가까운 상대 쪽으로 조금 당기고 물러난다.
   let near = null;
   let best = 16;
   for (const q of left) {
@@ -251,11 +243,7 @@ async function loadMap() {
   scene.add(visual.scene);
   placeProps(props.scene, await (await fetch(base + bundle.files.instances)).json());
 
-  state.ground = visual.scene;
-  prepareCollision(collision.scene);
-  scene.add(collision.scene);
-  collision.scene.visible = false;
-  state.collision = collision.scene;
+  state.terrain = buildTerrain(collision.scene, roleOf);
   return true;
   } catch (err) {
     show(
@@ -266,26 +254,15 @@ async function loadMap() {
   }
 }
 
-function roleName(obj) {
-  let node = obj;
-  while (node) {
+// three.js가 이름에서 : 를 지우므로 "collisionwalk"처럼 남는다.
+function roleOf(obj) {
+  for (let node = obj; node; node = node.parent) {
     const role = node.userData && node.userData.role;
-    if (role === "walk" || role === "solid") return "collision:" + role;
-    const name = node.name || "";
-    if (name.startsWith("collision:") || name.startsWith("walk:") || name.startsWith("solid:")) return name;
-    node = node.parent;
+    if (role === "walk" || role === "solid") return role;
+    const found = /^(?:collision:?)?(walk|solid)/.exec(node.name || "");
+    if (found) return found[1];
   }
   return "";
-}
-
-function prepareCollision(root) {
-  root.traverse((obj) => {
-    if (!obj.isMesh) return;
-    if (!obj.material) obj.material = new THREE.MeshBasicMaterial();
-    const mats = [].concat(obj.material);
-    for (const mat of mats) mat.side = THREE.DoubleSide;
-  });
-  root.updateMatrixWorld(true);
 }
 
 function materialFor(mesh) {
@@ -350,47 +327,26 @@ function placeProps(propRoot, data) {
       im.castShadow = src.castShadow;
       im.receiveShadow = src.receiveShadow;
       scene.add(im);
+      // 굽기 파일의 충돌에는 바위가 없어서, 보이는 크기로 기둥을 세운다.
+      if (meshName.startsWith("rim_rock")) {
+        src.geometry.computeBoundingBox();
+        const { min, max } = src.geometry.boundingBox;
+        for (const t of group.transforms) {
+          const s = t.scale || 1;
+          state.rocks.push({
+            x: t.pos_m[0],
+            z: t.pos_m[2],
+            r: ((max.x - min.x + max.z - min.z) / 4) * s * 0.85,
+            top: t.pos_m[1] + max.y * s,
+          });
+        }
+      }
     }
   }
-}
-
-function walkableHit(hit) {
-  if (!hit.face) return false;
-  normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-  if (normal.y < 0) normal.negate();
-  normal.normalize();
-  return Math.acos(clamp(normal.y, -1, 1)) <= WALKABLE;
-}
-
-function pickFloor(root, x, z, feetY) {
-  if (!root) return null;
-  raycaster.set(new THREE.Vector3(x, feetY + STEP + 1.2, z), down);
-  raycaster.far = STEP + 1.2 + FALL_DEPTH + 8;
-  let best = null;
-  let steep = null;
-  for (const hit of raycaster.intersectObject(root, true)) {
-    const role = roleName(hit.object);
-    const isWalk = role.startsWith("collision:walk") || role.startsWith("walk:");
-    const isSolid = role.startsWith("collision:solid") || role.startsWith("solid:");
-    if (!isWalk && !isSolid) continue;
-    if (!hit.face || hit.point.y > feetY + STEP + 0.08) continue;
-    normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-    if (normal.y < 0) normal.negate();
-    normal.normalize();
-    if (normal.y < 0.25) continue;
-    const walkable = Math.acos(clamp(normal.y, -1, 1)) <= WALKABLE;
-    const rec = { y: hit.point.y, name: hit.object.name || "", nx: normal.x, ny: normal.y, nz: normal.z, steep: !walkable };
-    if (isWalk && walkable) {
-      if (!best || rec.y > best.y) best = rec;
-    } else if (isSolid && !walkable) {
-      if (!steep || rec.y > steep.y) steep = rec;
-    }
-  }
-  return best || steep;
 }
 
 function findFloor(x, z, feetY) {
-  const floor = pickFloor(state.collision, x, z, feetY) || pickFloor(state.ground, x, z, feetY);
+  const floor = floorUnder(state.terrain, x, z, feetY + STEP + 0.08, feetY - FALL_DEPTH - 8, WALKABLE);
   if (flood.on && (!floor || floor.y < flood.y)) {
     const c = state.lava.pos_m;
     if (Math.hypot(x - c[0], z - c[2]) < flood.r) {
@@ -406,33 +362,63 @@ function supported(feetY, floor, airborne, vy) {
   return floor.y >= feetY - STEP && floor.y <= feetY + STEP + 0.08;
 }
 
-function pushSolid(p, dx, dz) {
-  const dist = Math.hypot(dx, dz);
-  if (dist < 1e-5) return { x: dx, z: dz, nx: 0, nz: 0, hit: false };
-  if (!state.collision) return { x: dx, z: dz, nx: 0, nz: 0, hit: false };
-  raycaster.set(new THREE.Vector3(p.x, p.y + 0.9, p.z), tmp.set(dx / dist, 0, dz / dist));
-  raycaster.far = dist + RADIUS + 0.05;
-  const hits = raycaster.intersectObject(state.collision, true).filter((h) => {
-    if (!roleName(h.object).startsWith("collision:solid") || !h.face) return false;
-    normal.copy(h.face.normal).transformDirection(h.object.matrixWorld);
-    return Math.abs(normal.y) < 0.5;
-  });
-  if (!hits.length || !hits[0].face) return { x: dx, z: dz, nx: 0, nz: 0, hit: false };
-  const hit = hits[0];
-  normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-  normal.y = 0;
-  if (normal.lengthSq() < 1e-6) return { x: 0, z: 0, nx: 0, nz: 0, hit: true };
-  normal.normalize();
-  if (normal.x * (dx / dist) + normal.z * (dz / dist) > 0) normal.negate();
-  const allow = Math.max(0, hit.distance - RADIUS - 0.04);
-  const travel = Math.min(dist, allow);
-  return {
-    x: (dx / dist) * travel,
-    z: (dz / dist) * travel,
-    nx: normal.x,
-    nz: normal.z,
-    hit: travel < dist - 1e-4,
-  };
+// 발이 올라설 수 있는 높이보다 위, 머리보다 아래에 널이나 땅이 걸리는지
+const HEAD = 1.7;
+const WALL_AT = [0.6, 1.1, 1.6];
+function blockedAt(x, z, y) {
+  return bodyBlocked(state.terrain, x, z, y + STEP + 0.1, y + HEAD);
+}
+
+// 옆으로 움직이고, 막히면 막은 쪽에서 미는 방향을 돌려준다.
+function slideBody(p, dx, dz) {
+  const x = p.x;
+  const z = p.z;
+  const stuck = blockedAt(x, z, p.y);
+  p.x += dx;
+  p.z += dz;
+  let wall = pushFromWalls(state.terrain, p, RADIUS, WALL_AT);
+  for (const rock of state.rocks) {
+    const rx = p.x - rock.x;
+    const rz = p.z - rock.z;
+    const d = Math.hypot(rx, rz);
+    const gap = rock.r + RADIUS - d;
+    if (gap <= 0 || d < 1e-6 || p.y > rock.top - 0.2 || p.y < rock.top - 4) continue;
+    wall = { nx: rx / d, nz: rz / d };
+    p.x += wall.nx * gap;
+    p.z += wall.nz * gap;
+  }
+  // 이미 낀 상태면 빠져나갈 수 있게 막지 않는다.
+  if (!stuck && blockedAt(p.x, p.z, p.y)) {
+    const m = Math.hypot(dx, dz);
+    p.x = x;
+    p.z = z;
+    if (m > 1e-6) wall = { nx: -dx / m, nz: -dz / m };
+  }
+  return wall;
+}
+
+// 빠르게 부딪히면 튕기고, 아니면 벽 쪽으로 가는 속도만 없앤다.
+function bounceOff(p, wall) {
+  const { nx, nz } = wall;
+  const into = p.vx * nx + p.vz * nz;
+  if (into >= 0) return;
+  const speed = Math.hypot(p.vx, p.vz);
+  const armed = state.time <= p.armedUntil && state.time - p.lastWall >= 0.12;
+  if (!armed || speed < 2.8) {
+    p.vx -= nx * into;
+    p.vz -= nz * into;
+    return;
+  }
+  p.vx = (p.vx - 2 * into * nx) * 0.75;
+  p.vz = (p.vz - 2 * into * nz) * 0.75;
+  p.incX = p.vx;
+  p.incZ = p.vz;
+  p.armedUntil = state.time + 1.35;
+  p.lastWall = state.time;
+  p.dashLock = false;
+  p.wobble = Math.max(p.wobble, 0.6);
+  sound.dash(nearness(p.x, p.z));
+  burst("dust", p.x - nx * RADIUS, p.y + 0.8, p.z - nz * RADIUS, 6, nx * 2, nz * 2);
 }
 
 function makeLog(color, index) {
@@ -542,7 +528,6 @@ function makePlayer(index, scheme, name, spawn) {
     releaseNow: false,
     forceWalk: false,
     wasFlee: false,
-    spaceWas: false,
     floor: null,
     deathT: 0,
     wobble: 0,
@@ -654,8 +639,7 @@ function onLava(p, floor) {
   const dx = p.x - lx;
   const dz = p.z - lz;
   if (dx * dx + dz * dz > r * r) return false;
-  if (floor.y > ly + 1.15) return false;
-  return true;
+  return floor.y <= ly + 1.15 && p.y <= floor.y + 0.5;
 }
 
 function burnRate(p, floor) {
@@ -1175,13 +1159,13 @@ function syncGroundFire(b) {
   }
 }
 
-function lavaLaunch(p, dx, dz) {
+function lavaLaunch(p, dx, dz, push = LAVA_PUSH, lift = LAVA_LIFT) {
   const m = Math.hypot(dx, dz);
   const nx = m > 0.01 ? dx / m : 1;
   const nz = m > 0.01 ? dz / m : 0;
-  p.vx = nx * LAVA_PUSH;
-  p.vz = nz * LAVA_PUSH;
-  p.vy = LAVA_LIFT;
+  p.vx = nx * push;
+  p.vz = nz * push;
+  p.vy = lift;
   p.airborne = true;
   p.onSlope = false;
   p.wasHit = true;
@@ -1193,6 +1177,23 @@ function lavaLaunch(p, dx, dz) {
   burst("spark", p.x, p.y + 0.3, p.z, 14);
   p.burn =Math.min(100, p.burn + LAVA_BURN);
   if (p.burn >= 100) eliminate(p, "burn");
+}
+
+// 다리는 화구 중심을 지나는 X자다. 가까운 다리 가운데 줄까지의 거리
+function bridgeGap(dx, dz) {
+  return Math.min(Math.abs(dx - dz), Math.abs(dx + dz)) * Math.SQRT1_2;
+}
+
+// 바깥쪽으로 튕기되, 다리 밑에 끼지 않게 비켜난다.
+function lavaBounce(p) {
+  const dx = p.x - state.lava.pos_m[0];
+  const dz = p.z - state.lava.pos_m[2];
+  const out = Math.atan2(dz, dx);
+  const under = p.y < rimTop().y - 0.6;
+  const turn = [0, 0.6, -0.6, 1.2, -1.2].find((t) => !under || bridgeGap(dx + Math.cos(out + t) * 4, dz + Math.sin(out + t) * 4) > 2.1) || 0;
+  // 깊은 곳일수록 세게 튀어, 화구 가장자리에서는 한 번에 림까지 온다.
+  const deep = clamp((rimTop().y - p.y) / 4, 0, 1);
+  lavaLaunch(p, Math.cos(out + turn), Math.sin(out + turn), lerp(LAVA_PUSH, 14, deep), lerp(LAVA_LIFT, 8.5, deep));
 }
 
 function landBlob(b) {
@@ -1284,37 +1285,24 @@ function moveBody(p, dt) {
     brake(p, p.airborne ? BRAKE_AIR : BRAKE, dt);
   }
 
-  let dx = p.vx * dt;
-  let dz = p.vz * dt;
-  const slide = pushSolid(p, dx, dz);
-  if (slide.hit && state.time <= p.armedUntil && state.time - p.lastWall >= 0.12) {
-    const ix = Math.abs(p.incX) + Math.abs(p.incZ) > Math.abs(p.vx) + Math.abs(p.vz) ? p.incX : p.vx;
-    const iz = Math.abs(p.incX) + Math.abs(p.incZ) > Math.abs(p.vx) + Math.abs(p.vz) ? p.incZ : p.vz;
-    const speed = Math.hypot(ix, iz);
-    const facing = speed > 0.01 ? (ix * slide.nx + iz * slide.nz) / speed : 0;
-    if (speed >= 2.8 && facing < -0.05) {
-      const ux = ix / speed;
-      const uz = iz / speed;
-      const d = ux * slide.nx + uz * slide.nz;
-      const out = speed * 0.75;
-      p.vx = (ux - 2 * d * slide.nx) * out;
-      p.vz = (uz - 2 * d * slide.nz) * out;
-      p.incX = p.vx;
-      p.incZ = p.vz;
-      p.armedUntil = state.time + 1.35;
-      p.lastWall = state.time;
-      p.dashLock = false;
-      p.x += slide.nx * 0.28;
-      p.z += slide.nz * 0.28;
+  const wall = slideBody(p, p.vx * dt, p.vz * dt);
+  if (wall) bounceOff(p, wall);
+
+  if (p.airborne) {
+    const y = p.y;
+    const free = !blockedAt(p.x, p.z, y);
+    p.vy -= GRAVITY * dt;
+    p.y += p.vy * dt;
+    // 다리 밑면에 머리를 박는다.
+    if (p.vy > 0 && free && blockedAt(p.x, p.z, p.y)) {
+      p.y = y;
+      p.vy = 0;
     }
   }
-  p.x += slide.x;
-  p.z += slide.z;
-
-  if (p.airborne) p.vy -= GRAVITY * dt;
-  if (p.airborne) p.y += p.vy * dt;
 
   const floor = findFloor(p.x, p.z, p.y);
+  // 떠오르는 중에 오르막을 만나면 땅속으로 들어가지 않고 땅을 타고 오른다.
+  if (floor && p.airborne && p.vy > 0 && p.y < floor.y) p.y = floor.y;
   if (floor && floor.steep && p.vy <= 0.2 && p.y <= floor.y + 0.45 && p.y >= floor.y - 1.2) {
     const h = Math.hypot(floor.nx, floor.nz) || 1;
     const slope = Math.acos(clamp(floor.ny, 0, 1));
@@ -1355,7 +1343,7 @@ function separate() {
     for (let j = i + 1; j < state.players.length; j++) {
       const a = state.players[i];
       const b = state.players[j];
-      if (a.eliminated || b.eliminated) continue;
+      if (a.eliminated || b.eliminated || Math.abs(a.y - b.y) > HEAD) continue;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const dist = Math.hypot(dx, dz) || 0.0001;
@@ -1408,35 +1396,6 @@ function screenAim(p) {
   return { x: world.x, z: world.z, scale };
 }
 
-function keyDir() {
-  let x = 0;
-  let z = 0;
-  const forward = new THREE.Vector3();
-  camera.getWorldDirection(forward);
-  forward.y = 0;
-  forward.normalize();
-  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-  if (keys.has("KeyW") || keys.has("ArrowUp")) {
-    x += forward.x;
-    z += forward.z;
-  }
-  if (keys.has("KeyS") || keys.has("ArrowDown")) {
-    x -= forward.x;
-    z -= forward.z;
-  }
-  if (keys.has("KeyD") || keys.has("ArrowRight")) {
-    x += right.x;
-    z += right.z;
-  }
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) {
-    x -= right.x;
-    z -= right.z;
-  }
-  const m = Math.hypot(x, z);
-  if (m < 0.1) return null;
-  return { x: x / m, z: z / m };
-}
-
 function updateAim(p) {
   if (!p.holding || p.bonkState !== "normal") return;
   if (p.scheme === "mouse") {
@@ -1449,16 +1408,6 @@ function updateAim(p) {
     p.aimZ = aim.z;
     p.moveScale = aim.scale;
     p.yaw = Math.atan2(aim.z, aim.x);
-  } else if (p.scheme === "keys") {
-    const dir = keyDir();
-    if (!dir) {
-      p.moveScale = 0;
-      return;
-    }
-    p.aimX = dir.x;
-    p.aimZ = dir.z;
-    p.moveScale = 1;
-    p.yaw = Math.atan2(dir.z, dir.x);
   } else {
     const m = Math.hypot(p.aimX, p.aimZ) || 1;
     p.aimX /= m;
@@ -1466,6 +1415,34 @@ function updateAim(p) {
     p.moveScale = 1;
     p.yaw = Math.atan2(p.aimZ, p.aimX);
   }
+}
+
+function pastRim(x, z) {
+  const [cx, , cz] = state.lava ? state.lava.pos_m : [0, 0, 0];
+  return Math.hypot(x - cx, z - cz) > FLOOD_EDGE;
+}
+
+// 봇이 다음에 디딜 곳. 용암을 가로지르지 않고 림을 돌거나 다리를 건넌다. 좌표는 화구 중심 기준.
+function botRoute(dx, dz, y, tx, tz) {
+  const rim = rimTop();
+  const inner = rim.r + 0.3;
+  const walkR = (rim.r + FLOOD_EDGE) / 2;
+  const at = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
+  const arm = (a) => (Math.floor(a / (Math.PI / 2)) + 0.5) * (Math.PI / 2);
+  const here = Math.atan2(dz, dx);
+  const there = Math.atan2(tz, tx);
+  const m = Math.hypot(dx, dz);
+  const inside = Math.hypot(tx, tz) < inner;
+  if (m < inner) {
+    if (y < rim.y - 0.6 || bridgeGap(dx, dz) > 1.4) return at(here, walkR);
+    if (m < 1.2) return inside ? [tx, tz] : at(arm(there), walkR);
+    const across = Math.abs(Math.sin(arm(there) - arm(here))) > 0.5;
+    if (inside) return across ? [0, 0] : [tx, tz];
+    return at(arm(here), walkR);
+  }
+  const diff = Math.atan2(Math.sin((inside ? arm(there) : there) - here), Math.cos((inside ? arm(there) : there) - here));
+  if (inside ? Math.abs(diff) < 0.2 && bridgeGap(dx, dz) < 0.7 : Math.abs(diff) < 0.4) return [tx, tz];
+  return at(here + clamp(diff, -0.3, 0.3), walkR);
 }
 
 function decideBot(p) {
@@ -1519,21 +1496,25 @@ function decideBot(p) {
   const az = target.z - center[2];
   const am = Math.hypot(ax, az) || 1;
   // 상대의 바깥쪽에 서서 용암으로 밀되, 림 끝을 넘어가지는 않는다.
-  const standR = Math.min(am + 2.2, FLOOD_EDGE - 1);
+  // 용암이나 화구 벽에 있는 상대는 따라 내려가지 않고 림에서 기다린다.
+  const rim = rimTop();
+  const sunk = am < rim.r && target.y < rim.y - 0.6;
+  const standR = clamp(am + 2.2, sunk ? rim.r + 1 : 0, FLOOD_EDGE - 1);
   const standX = center[0] + (ax / am) * standR;
   const standZ = center[2] + (az / am) * standR;
   const sd = Math.hypot(standX - p.x, standZ - p.z);
   if (sd > 1.2) {
-    let ox = (standX - p.x) / sd;
-    let oz = (standZ - p.z) / sd;
-    if (!findFloor(p.x + ox * 1.2, p.z + oz * 1.2, p.y)) {
-      const tx = -oz;
-      oz = ox;
-      ox = tx;
-    }
-    p.wantX = ox;
-    p.wantZ = oz;
+    const [wx, wz] = botRoute(dx, dz, p.y, standX - center[0], standZ - center[2]);
+    const wm = Math.hypot(wx - dx, wz - dz) || 1;
+    p.wantX = (wx - dx) / wm;
+    p.wantZ = (wz - dz) / wm;
     p.wantHold = true;
+    p.releaseNow = false;
+    return;
+  }
+  if (sunk && best > 4) {
+    cancelHold(p);
+    p.wantHold = false;
     p.releaseNow = false;
     return;
   }
@@ -1543,7 +1524,7 @@ function decideBot(p) {
   p.wantX = adx / adm;
   p.wantZ = adz / adm;
   p.wantHold = true;
-  p.releaseNow = p.holding && p.holdTime >= (best < 1.7 ? 0.16 : 0.34);
+  p.releaseNow = p.holding && p.holdTime >= (best < 1.7 ? 0.35 : 0.75);
 }
 
 function updateBot(p) {
@@ -1559,8 +1540,10 @@ function updateBot(p) {
     p.aimZ = p.wantZ;
     p.yaw = Math.atan2(p.aimZ, p.aimX);
     // 빗나가면 낭떠러지로 나갈 방향이면 돌진하지 않는다.
-    const ahead = findFloor(p.x + p.aimX * 2.8, p.z + p.aimZ * 2.8, p.y);
-    if (ahead && ahead.y > p.y - 3) releaseBonk(p);
+    const x = p.x + p.aimX * 2.8;
+    const z = p.z + p.aimZ * 2.8;
+    const ahead = findFloor(x, z, p.y);
+    if (ahead && ahead.y > p.y - 3 && !pastRim(x, z)) releaseBonk(p);
     else cancelHold(p);
     return;
   }
@@ -1571,13 +1554,23 @@ function updateBot(p) {
   }
 }
 
-function updateKeys() {
-  const p = state.players.find((q) => q.scheme === "keys");
-  if (!p) return;
-  const downKey = keys.has("Space");
-  if (downKey && !p.spaceWas) startHold(p);
-  if (!downKey && p.spaceWas && p.holding) releaseBonk(p);
-  p.spaceWas = downKey;
+// 빠를수록 잘게 나눠 움직인다. 한 번에 20cm를 넘지 않아야 벽과 상대를 건너뛰지 않는다.
+function movePlayers(dt) {
+  let fast = 0;
+  for (const p of alive()) fast = Math.max(fast, Math.hypot(p.vx, p.vz), Math.abs(p.vy), p.dashLock ? p.dashSpeed : 0);
+  const n = clamp(Math.ceil((fast * dt) / 0.2), 1, 8);
+  for (let k = 0; k < n; k++) {
+    for (const p of state.players) {
+      if (!p.eliminated) p.floor = moveBody(p, dt / n);
+    }
+    separate();
+    for (const p of state.players) {
+      if (p.bonkState !== "bonking" || p.eliminated) continue;
+      for (const o of state.players) {
+        if (o !== p && !o.eliminated && overlapHit(p, o)) applyHit(p, o);
+      }
+    }
+  }
 }
 
 function step(dt) {
@@ -1596,28 +1589,15 @@ function step(dt) {
     updateAim(p);
     tickBonk(p, dt);
   }
-  updateKeys();
-  const floors = new Map();
-  for (const p of state.players) {
-    if (p.eliminated) continue;
-    p.floor = moveBody(p, dt);
-    floors.set(p, p.floor);
-  }
-  separate();
-  for (const p of state.players) {
-    if (p.bonkState !== "bonking" || p.eliminated) continue;
-    for (const o of state.players) {
-      if (o !== p && !o.eliminated && overlapHit(p, o)) applyHit(p, o);
-    }
-  }
+  movePlayers(dt);
   for (const p of state.players) finishDash(p, dt);
   tickBlobs(dt);
   for (const p of state.players) {
     if (p.eliminated) continue;
-    const floor = floors.get(p);
-    // 넘친 용암에 닿으면 림 바깥쪽으로 튕긴다.
-    if (flood.over > 0 && floor && floor.lava && !p.airborne) {
-      lavaLaunch(p, p.x - state.lava.pos_m[0], p.z - state.lava.pos_m[2]);
+    const floor = p.floor;
+    // 용암을 밟으면 림 쪽으로 튕긴다.
+    if (!p.airborne && onLava(p, floor)) {
+      lavaBounce(p);
       if (p.eliminated) continue;
     }
     p.burn = clamp(p.burn + burnRate(p, floor) * dt, 0, 100);
@@ -1810,13 +1790,12 @@ function openMenu() {
       <div class="actions">
         <button class="primary" type="button" data-kind="bots1">봇 1명과 시작</button>
         <button type="button" data-kind="bots3">봇 3명</button>
-        <button type="button" data-kind="local2">같은 화면 2인</button>
       </div>
-      <div class="help">
-        <span>마우스를 누른 채 커서를 향해 걷고, 떼면 BONK.</span>
-        <span>짧게 누르면 약하고, 0.5초 이상이면 셉니다.</span>
-        <span>2인은 방향키와 스페이스. F는 전체 화면, M은 소리 끄기.</span>
-      </div>
+      <dl class="how">
+        <dt>마우스 누르기</dt><dd>커서 쪽으로 걷기</dd>
+        <dt>마우스 떼기</dt><dd>BONK! 길게 누르면 강타</dd>
+        <dt>F / M</dt><dd>전체 화면 / 소리 끄기</dd>
+      </dl>
     </div>`,
     true
   );
@@ -1826,9 +1805,8 @@ function openMenu() {
 }
 
 function startMatch(kind) {
-  const local = kind === "local2";
   const count = kind === "bots3" ? 4 : 2;
-  const names = local ? ["나", "친구"] : ["나", "봇", "봇 2", "봇 3"];
+  const names = ["나", "봇", "봇 2", "봇 3"];
   for (const p of state.players) {
     p.mesh.removeFromParent();
     p.ring.removeFromParent();
@@ -1837,10 +1815,7 @@ function startMatch(kind) {
   state.freeze = 0;
   const spots = spawns();
   for (let i = 0; i < count; i++) {
-    let scheme = "bot";
-    if (i === 0) scheme = "mouse";
-    else if (local && i === 1) scheme = "keys";
-    state.players.push(makePlayer(i, scheme, names[i], spots[i % spots.length]));
+    state.players.push(makePlayer(i, i === 0 ? "mouse" : "bot",names[i], spots[i % spots.length]));
   }
   state.cards.forEach((c) => c.sprite.removeFromParent());
   state.cards = [];
@@ -1950,8 +1925,6 @@ canvas.addEventListener("pointerup", (e) => {
   if (p && p.holding) releaseBonk(p);
 });
 window.addEventListener("keydown", (e) => {
-  keys.add(e.code);
-  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   wakeSound();
   if (e.code === "KeyM") toggleMute();
@@ -1963,10 +1936,8 @@ window.addEventListener("keydown", (e) => {
   if (state.phase === "menu") {
     if (e.code === "Digit1") startMatch("bots1");
     if (e.code === "Digit2") startMatch("bots3");
-    if (e.code === "Digit3") startMatch("local2");
   }
 });
-window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("resize", resize);
 resize();
 requestAnimationFrame(loop);

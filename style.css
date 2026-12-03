@@ -129,10 +129,35 @@ h1.end-title {
   text-align: left;
 }
 
-.help span {
-  display: block;
-  margin-top: 4px;
+/* 조작 설명: 나뭇결 위가 아니라 밝은 종이에 적는다 */
+.how {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 10px;
+  align-items: center;
+  margin: 20px 0 0;
+  padding: 12px;
+  background: #fff8ea;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  word-break: keep-all;
 }
+
+.how dt {
+  padding: 4px 8px;
+  background: var(--ink);
+  border-radius: 6px;
+  color: var(--yellow);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.how dd { margin: 0; }
 
 button {
   display: block;
