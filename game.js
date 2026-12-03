@@ -47,6 +47,9 @@ const LAVA_LIFT = 5;
 const LAVA_BURN = 20;
 const COOL_WEAK = 10;
 const COOL_STRONG = 20;
+const SPREAD_FROM = 50;
+const SPREAD_SLOW = 2;
+const SPREAD_FAST = 6;
 const CAM_PITCH = -32;
 const CAM_YAW = -45;
 const CAM_FOV = 75;
@@ -672,7 +675,11 @@ function onLava(p, floor) {
 
 function burnRate(p, floor) {
   // 림이 다 잠기면 어디에 있어도 열기로 탄다. 그래서 판이 반드시 끝난다.
-  if (!onLava(p, floor)) return inFire(p) ? FIRE_BURN : flood.over >= 1 ? 8 : 0;
+  if (!onLava(p, floor)) {
+    // 불이 어느 정도 붙으면 저절로 번지고, 클수록 빨리 번진다. BONK를 맞혀서 줄여야 멈춘다.
+    const spread = p.burn < SPREAD_FROM ? 0 : lerp(SPREAD_SLOW, SPREAD_FAST, (p.burn - SPREAD_FROM) / (100 - SPREAD_FROM));
+    return Math.max(spread, inFire(p) ? FIRE_BURN : flood.over >= 1 ? 8 : 0);
+  }
   const r = (state.lava && state.lava.radius_m) || 12.6;
   const d = Math.hypot(p.x - state.lava.pos_m[0], p.z - state.lava.pos_m[2]);
   return lerp(25, 8, clamp(d / r, 0, 1));
@@ -998,6 +1005,9 @@ function spawnCard(p, power) {
 function applyHit(att, vic, told = false) {
   if (att.hitIds[vic.id] || vic.eliminated) return;
   att.hitIds[vic.id] = true;
+  // 맞은 쪽도 이쪽으로 돌진하던 중이면 서로 맞은 것으로 친다.
+  const clash = mine(vic) && vic.dashLock && !vic.hitIds[att.id]
+    && (att.x - vic.x) * vic.fwdX + (att.z - vic.z) * vic.fwdZ > 0;
   if (!told) send({ t: "hit", a: att.id, v: vic.id, p: att.power, x: att.fwdX, z: att.fwdZ });
   const kb = lerp(8, 18, att.power);
   vic.vx = att.fwdX * kb;
@@ -1019,13 +1029,15 @@ function applyHit(att, vic, told = false) {
   sound.bonk(att.power);
   burst("chip", vic.x, vic.y + 1.1, vic.z, 6 + Math.round(att.power * 10), att.fwdX * 4, att.fwdZ * 4);
   burst("dust", vic.x, vic.y + 0.3, vic.z, 8);
-  if (!att.recoilApplied) {
+  // 이미 맞아서 날아가는 중이면 반동이 그 속도를 덮어쓰지 않는다.
+  if (!att.recoilApplied && !att.wasHit) {
     att.recoilApplied = true;
     att.dashLock = false;
     att.vx = -att.fwdX * kb * 0.2;
     att.vz = -att.fwdZ * kb * 0.2;
     armBounce(att, att.vx, att.vz);
   }
+  if (clash) applyHit(vic, att);
 }
 
 function overlapHit(att, vic) {
