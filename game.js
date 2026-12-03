@@ -38,7 +38,11 @@ const BLOB_FAST = 0.8;
 const BLOB_RAMP = 45;
 const BLOB_FLIGHT = 1.5;
 const BLOB_ARC = 14;
+// 솟는 자리: 화구 중심에서 떨어진 거리
+const BLOB_FROM = 7.5;
 const BLOB_RADIUS = 2.6;
+// 날아가는 덩어리가 몸에 닿는 거리
+const IN_FLIGHT_REACH = 1.3;
 // 떨어진 자리에 남는 불: 남는 시간(초), 밟으면 1초에 차는 게이지
 const FIRE_LINGER = 4.5;
 const FIRE_BURN = 10;
@@ -431,10 +435,12 @@ function pushFromGap(p) {
 function slideBody(p, dx, dz) {
   const x = p.x;
   const z = p.z;
-  const stuck = blockedAt(x, z, p.y);
+  // 다리 밑에서 빠져나가는 동안에는 다리에 걸리지 않는다.
+  const slip = state.time < p.slip && bridgeGap(x - state.lava.pos_m[0], z - state.lava.pos_m[2]) < 2.1;
+  const stuck = slip || blockedAt(x, z, p.y);
   p.x += dx;
   p.z += dz;
-  let wall = pushFromWalls(state.terrain, p, RADIUS, WALL_AT);
+  let wall = slip ? null : pushFromWalls(state.terrain, p, RADIUS, WALL_AT);
   for (const rock of state.rocks) {
     const rx = p.x - rock.x;
     const rz = p.z - rock.z;
@@ -583,6 +589,8 @@ function makePlayer(index, scheme, name, spawn) {
     incZ: 0,
     armedUntil: -999,
     lastWall: -999,
+    lastLava: -999,
+    slip: -999,
     lastPawn: -999,
     thinkT: 0.2 * index,
     wantX: 1,
@@ -1201,7 +1209,11 @@ function pickBlobTarget() {
 
 function spawnBlob(to) {
   const c = state.lava.pos_m;
-  const from = new THREE.Vector3(c[0], Math.max(flood.y, c[1]) + 0.5, c[2]);
+  // 다리를 뚫고 나오지 않게, 떨어질 곳과 같은 쪽의 다리 사이 용암에서 솟는다.
+  const aim = Math.atan2(to.z - c[2], to.x - c[0]);
+  const open = Math.round(aim / (Math.PI / 2)) * (Math.PI / 2);
+  const a = open + clamp(aim - open, -0.25, 0.25);
+  const from = new THREE.Vector3(c[0] + Math.cos(a) * BLOB_FROM, Math.max(flood.y, c[1]) + 0.5, c[2] + Math.sin(a) * BLOB_FROM);
   const apex = from.clone().add(to).multiplyScalar(0.5);
   apex.y = Math.max(from.y, to.y) + BLOB_ARC;
   const magma = new THREE.Group();
@@ -1290,7 +1302,11 @@ function lavaLaunch(p, dx, dz, push = LAVA_PUSH, lift = LAVA_LIFT) {
   p.wobble = 1;
   sound.sizzle(nearness(p.x, p.z));
   burst("spark", p.x, p.y + 0.3, p.z, 14);
-  p.burn =Math.min(100, p.burn + LAVA_BURN);
+  // 잇달아 닿아도 한 번만 데인다.
+  if (state.time - p.lastLava >= 0.5) {
+    p.lastLava = state.time;
+    p.burn = Math.min(100, p.burn + LAVA_BURN);
+  }
   if (p.burn >= 100) eliminate(p, "burn");
 }
 
@@ -1305,6 +1321,13 @@ function lavaBounce(p) {
   const dz = p.z - state.lava.pos_m[2];
   const out = Math.atan2(dz, dx);
   const under = p.y < rimTop().y - 0.6;
+  // 다리 밑에서는 위로 튀면 머리를 박고 다시 빠진다. 다리 사이 트인 쪽으로 미끄러져 나간다.
+  if (under && bridgeGap(dx, dz) < GAP_HALF) {
+    const alongX = Math.abs(dx) > Math.abs(dz);
+    p.slip = state.time + 0.4;
+    lavaLaunch(p, alongX ? dx : 0, alongX ? 0 : dz, 12, 3);
+    return;
+  }
   const turn = [0, 0.6, -0.6, 1.2, -1.2].find((t) => !under || bridgeGap(dx + Math.cos(out + t) * 4, dz + Math.sin(out + t) * 4) > 2.1) || 0;
   // 깊은 곳일수록 세게 튀어, 화구 가장자리에서는 한 번에 림까지 온다.
   const deep = clamp((rimTop().y - p.y) / 4, 0, 1);
@@ -1320,10 +1343,28 @@ function landBlob(b) {
   burst("spark", b.to.x, b.to.y + 0.4, b.to.z, 16);
   burst("dust", b.to.x, b.to.y + 0.3, b.to.z, 8);
   for (const p of state.players) {
-    if (p.eliminated || !mine(p) || Math.abs(p.y - b.to.y) > 2.2) continue;
+    if (p.eliminated || !mine(p) || (b.hit && b.hit.has(p)) || Math.abs(p.y - b.to.y) > 2.2) continue;
     const dx = p.x - b.to.x;
     const dz = p.z - b.to.z;
     if (Math.hypot(dx, dz) <= BLOB_RADIUS + RADIUS) lavaLaunch(p, dx, dz);
+  }
+}
+
+// 날아가는 덩어리에 몸이 닿으면 그 자리에서 튕겨 나간다. 한 덩어리는 한 사람을 한 번만 친다.
+function hitInFlight(b) {
+  const m = b.magma.position;
+  const goX = b.to.x - b.from.x;
+  const goZ = b.to.z - b.from.z;
+  const go = Math.hypot(goX, goZ) || 1;
+  for (const p of state.players) {
+    if (p.eliminated || !mine(p) || (b.hit && b.hit.has(p))) continue;
+    const dx = p.x - m.x;
+    const dz = p.z - m.z;
+    if (Math.hypot(dx, dz) > IN_FLIGHT_REACH + RADIUS || Math.abs(p.y + HALF - m.y) > IN_FLIGHT_REACH + HALF) continue;
+    (b.hit ||= new Set()).add(p);
+    const d = Math.hypot(dx, dz) || 1;
+    // 덩어리에서 멀어지는 쪽에 날아가던 방향을 섞는다.
+    lavaLaunch(p, dx / d + (goX / go) * 0.7, dz / d + (goZ / go) * 0.7);
   }
 }
 
@@ -1351,6 +1392,7 @@ function tickBlobs(dt) {
       b.magma.rotation.y += 2.8 * dt;
       b.shade.scale.setScalar(Math.max(0.01, t));
       if (t >= 1) landBlob(b);
+      else hitInFlight(b);
     }
     if (b.landed) {
       if (b.age >= BLOB_FLIGHT + FIRE_LINGER) {
