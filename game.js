@@ -440,7 +440,7 @@ function bounceOff(p, wall) {
   p.lastWall = state.time;
   p.dashLock = false;
   p.wobble = Math.max(p.wobble, 0.6);
-  sound.dash(nearness(p.x, p.z));
+  sound.wall(nearness(p.x, p.z) * clamp(speed / 12, 0.3, 1));
   burst("dust", p.x - nx * RADIUS, p.y + 0.8, p.z - nz * RADIUS, 6, nx * 2, nz * 2);
 }
 
@@ -647,7 +647,7 @@ function eliminate(p, reason, told = false) {
   p.dashLock = false;
   p.vx = p.vz = 0;
   p.deathT = 0;
-  sound.out();
+  sound.out(reason);
   if (reason === "burn") burst("spark", p.x, p.y + 1, p.z, 16);
 }
 
@@ -1172,6 +1172,7 @@ function spawnBlob(to) {
   mark.position.set(to.x, to.y + 0.12, to.z);
   scene.add(magma, mark);
   blobs.push({ from, apex, to, magma, mark, shade, fire: null, age: 0, landed: false });
+  if (state.phase === "playing") sound.launch(nearness(from.x, from.z));
 }
 
 // 땅불: 바닥 높이를 따라 놓인 불꽃 여러 개와 은은한 바닥 빛
@@ -1433,6 +1434,7 @@ function separate() {
       a.vz -= nz * rel * damp;
       b.vx += nx * rel * damp;
       b.vz += nz * rel * damp;
+      sound.bump(nearness(a.x, a.z) * clamp(rel / 10, 0.4, 1));
       a.lastPawn = b.lastPawn = state.time;
       a.dashLock = b.dashLock = false;
       armBounce(a, a.vx, a.vz);
@@ -1720,7 +1722,7 @@ function syncChar(p, before, dt) {
       burst("spark", x, y + 0.4, z, 4);
       burst("dust", x, y + 0.2, z, 4);
     }
-    sound.boom(nearness(p.x, p.z) * 0.4);
+    sound.crumble(nearness(p.x, p.z));
   }
 }
 
