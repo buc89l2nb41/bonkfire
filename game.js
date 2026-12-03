@@ -126,10 +126,18 @@ function frameArm(radius) {
   return radius * 1.08 * Math.max(byNear, bySide);
 }
 
+// 방금 쓰러져서 아직 비춰 줄 장작. 경기 중에는 나만, 경기가 끝나면 마지막에 쓰러진 장작이다.
+const DEATH_HOLD = 1.3;
+function dying() {
+  return state.players
+    .filter((p) => p.eliminated && p.deathT < DEATH_HOLD && (p.scheme === "mouse" || state.phase === "roundover"))
+    .sort((a, b) => a.deathT - b.deathT)[0];
+}
+
 // 카메라가 따라가는 장작. 내가 살아 있으면 나, 죽었으면 클릭해서 고른 장작이다.
 function viewed() {
   const left = alive();
-  return left.find((q) => q.scheme === "mouse") || left.find((q) => q.id === state.watch) || left[0];
+  return dying() || left.find((q) => q.scheme === "mouse") || left.find((q) => q.id === state.watch) || left[0];
 }
 
 function watchNext() {
@@ -145,7 +153,7 @@ function cameraTarget() {
   const left = alive();
   const p = viewed();
   if (!p) return { x: state.focus.x, y: state.focus.y, z: state.focus.z, radius: RING_RADIUS };
-  if (state.phase === "roundover") return { x: p.x, y: p.y + 0.4, z: p.z, radius: 4.5 };
+  if (state.phase === "roundover" && !p.eliminated) return { x: p.x, y: p.y + 0.4, z: p.z, radius: 4.5 };
   // 가까운 상대 쪽으로 조금 당기고 물러난다.
   let near = null;
   let best = 16;
@@ -610,7 +618,6 @@ function endRound(winner, reason) {
   for (const p of state.players) p.holding = false;
   clearBlobs();
   if (!winner) return;
-  sound.win();
   winner.burn = 0;
   // 이긴 장작이 떨어지는 중이면 가까운 출발 자리로 올려서 세레머니를 보여 준다.
   if (winner.airborne || winner.y < rimTop().y - 1) {
@@ -639,10 +646,7 @@ function eliminate(p, reason, told = false) {
   p.vx = p.vz = 0;
   p.deathT = 0;
   sound.out();
-  if (reason === "burn") {
-    burst("coal", p.x, p.y + 1, p.z, 18);
-    burst("spark", p.x, p.y + 1, p.z, 16);
-  }
+  if (reason === "burn") burst("spark", p.x, p.y + 1, p.z, 16);
 }
 
 function checkWin() {
@@ -1680,20 +1684,53 @@ function step(dt) {
   if (state.phase === "playing") state.elapsed += dt;
 }
 
-// 탄 장작은 숯이 되어 무너지고, 떨어진 장작은 돌면서 작아진다.
+// 까맣게 타며 떨다가, 옆으로 넘어가 바닥에 부딪히면 숯 조각으로 부서진다.
+const CHAR_SHAKE = 0.5;
+const CHAR_END = 1.05;
+const fallAxis = new THREE.Vector3();
+function syncChar(p, before, dt) {
+  const t = p.deathT;
+  // 카메라가 보는 방향을 축으로 돌려야 화면에서 넘어지는 것이 보인다.
+  camera.getWorldDirection(fallAxis).setY(0).normalize();
+  const fall = clamp((t - CHAR_SHAKE) / (CHAR_END - CHAR_SHAKE), 0, 1) ** 2;
+  const drop = p.y - 4.9 * t * t;
+  const y = p.floor ? Math.max(Math.min(p.floor.y, p.y), drop) : drop;
+  p.mesh.visible = t < CHAR_END;
+  if (p.mesh.visible) {
+    for (const mat of p.mesh.userData.mats || []) {
+      mat.color.multiplyScalar(Math.exp(-3 * dt));
+      mat.emissiveIntensity *= Math.exp(-3 * dt);
+    }
+    for (const smoke of p.mesh.userData.smokes || []) smoke.visible = false;
+    const shake = fall > 0 ? 0 : Math.sin(t * 70) * 0.05;
+    // 누우면 몸통 두께만큼 들어서 땅에 파묻히지 않게 한다.
+    p.mesh.position.set(p.x + shake, y + fall * 0.5, p.z - shake);
+    p.mesh.rotation.set(0, Math.PI - p.yaw, 0);
+    p.mesh.rotateOnWorldAxis(fallAxis, fall * (Math.PI / 2));
+    p.mesh.scale.setScalar(1);
+  } else if (before < CHAR_END) {
+    for (const along of [0.3, 1, 1.7]) {
+      const x = p.x - fallAxis.z * along;
+      const z = p.z + fallAxis.x * along;
+      burst("coal", x, y + 0.4, z, 9);
+      burst("spark", x, y + 0.4, z, 4);
+      burst("dust", x, y + 0.2, z, 4);
+    }
+    sound.boom(nearness(p.x, p.z) * 0.4);
+  }
+}
+
+// 탄 장작은 숯이 되어 부서지고, 떨어진 장작은 돌면서 작아진다.
 function syncDeath(p, dt) {
+  const before = p.deathT;
   p.deathT += dt;
+  if (p.reason === "burn") {
+    syncChar(p, before, dt);
+    return;
+  }
   const t = p.deathT / 1.1;
   p.mesh.visible = t < 1;
-  if (!p.mesh.visible) return;
-  if (p.reason === "burn") {
-    for (const mat of p.mesh.userData.mats || []) {
-      mat.color.multiplyScalar(Math.exp(-7 * dt));
-      mat.emissiveIntensity *= Math.exp(-7 * dt);
-    }
-    const s = 1 - t * t;
-    p.mesh.scale.set(1 + t * 0.35, Math.max(0.02, s), 1 + t * 0.35);
-  } else {
+  if (p.mesh.visible) {
     p.mesh.position.y -= (6 + t * 12) * dt;
     p.mesh.rotation.y += 11 * dt;
     p.mesh.scale.setScalar(Math.max(0.02, 1 - t));
@@ -1840,8 +1877,9 @@ function drawHud() {
     bar.querySelector("i").style.width = `${p.eliminated ? 0 : p.burn}%`;
   });
   drawMarks();
-  if (state.phase === "roundover" && !overlay.querySelector(".panel")) {
+  if (state.phase === "roundover" && !dying() && !overlay.querySelector(".panel")) {
     const winner = state.players.find((p) => p.id === state.winnerId);
+    if (winner) sound.win();
     const title = winner ? `${winner.name} 승` : "무승부";
     const sub = winner ? "마지막 장작입니다." : "모두 쓰러졌습니다.";
     const lines = state.players
