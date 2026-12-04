@@ -25,6 +25,7 @@ const KINDS = {
   dust: { colors: ["#a58a74", "#7d6757"], speed: 2.6, up: 1.4, g: -0.5, life: 0.55, size: 0.24, drag: 4 },
   chip: { colors: ["#e0a566", "#8a5a34"], speed: 6, up: 5, g: 16, life: 0.75, size: 0.13, drag: 0.5, long: true },
   spark: { colors: ["#ffb040", "#ff6a1a"], glow: 2.4, speed: 4, up: 6, g: 11, life: 0.7, size: 0.08, drag: 0.6 },
+  goo: { colors: ["#ff7a1c", "#d8380a"], glow: 1.8, speed: 1.5, up: 3.4, g: 12, life: 0.6, size: 0.15, drag: 1.5 },
   coal: { colors: ["#1c1412", "#3a2620"], speed: 2.2, up: 3, g: 12, life: 0.9, size: 0.17, drag: 0.6, long: true },
 };
 
@@ -307,6 +308,11 @@ export const sound = {
     roar(3200, 1800, 0.9, 1.5 * v, 0, 0.008, "highpass");
     debris(8, 0.12, 0.7, 1800, 4800, 1 * v);
     wood(700, 0.25 * v, 0.2 + Math.random() * 0.1);
+  },
+  // 끈적한 용암에서 발을 "쩍" 뗀다.
+  squelch: (v) => {
+    bubbles(2, 0, 0.08, 130, 260, 0.6 * v);
+    air("bandpass", 500, 1700, 0.11, 0.7 * v, 0.03, 0.04, 3);
   },
   // 탄 장작이 넘어져 부서진다.
   crumble: (v) => {

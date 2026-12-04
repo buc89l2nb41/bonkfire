@@ -4,6 +4,8 @@ import { LOG_HEIGHT, loadLog, makeLogBody, setFace } from "./log.js";
 import { buildTerrain, floorUnder, bodyBlocked, pushFromWalls } from "./terrain.js";
 import { net, connect, leave, send, isHost, mine, sendState, receiveState, sampleState } from "./online.js";
 import { guideCards } from "./guide.js";
+import { setupGroundFire, lightFire, clearFires, tickFires } from "./groundfire.js";
+import { makeMagma, flyMagma, addSplat, clearSplats, tickSplats, onHotSplat, SPREAD } from "./lavablob.js";
 import { setupParticles, burst, tickParticles, wakeSound, toggleMute, sound } from "./juice.js";
 import { setupLook, makeLavaSheet, SHEET_FLAT, resizeLook, renderLook, tuneResolution, lookOn } from "./maplook.js";
 
@@ -46,6 +48,8 @@ const IN_FLIGHT_REACH = 1.3;
 // 떨어진 자리에 남는 불: 남는 시간(초), 밟으면 1초에 차는 게이지
 const FIRE_LINGER = 4.5;
 const FIRE_BURN = 10;
+// 땅에 늘러붙은 뜨거운 용암을 밟고 걸을 때의 빠르기
+const STICKY = 0.15;
 // 용암에 맞았을 때 튕기는 속도, 솟는 속도, 더해지는 열
 const LAVA_PUSH = 11;
 const LAVA_LIFT = 5;
@@ -1105,20 +1109,8 @@ function overlapHit(att, vic) {
 
 const flood = { on: false, y: 0, r: 0, over: 0, sheet: null, nextBlob: BLOB_FIRST };
 const blobs = [];
-const blobGeo = new THREE.IcosahedronGeometry(1, 2);
 const ringGeo = new THREE.RingGeometry(BLOB_RADIUS - 0.25, BLOB_RADIUS, 48).rotateX(-Math.PI / 2);
 const shadeGeo = new THREE.CircleGeometry(BLOB_RADIUS - 0.25, 48).rotateX(-Math.PI / 2);
-// 조명을 받으면 용암 빛 바로 옆에서 하얗게 타므로 제 색만 낸다.
-const magmaMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-// 면마다 뜨거운 속과 식은 껍질을 섞는다.
-{
-  const count = blobGeo.attributes.position.count;
-  const colors = new Float32Array(count * 3);
-  const shades = [["#ff8a1c", 2], ["#3a1008", 1], ["#ff5a10", 1.5], ["#ffc04a", 2], ["#5a1a0a", 1], ["#e03a08", 1.2], ["#2a0c08", 1]]
-    .map(([c, k]) => new THREE.Color(c).multiplyScalar(k));
-  for (let i = 0; i < count; i++) shades[(Math.floor(i / 3) * 5 + Math.floor(i / 21)) % shades.length].toArray(colors, i * 3);
-  blobGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-}
 const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.5, 0.1), transparent: true, depthWrite: false });
 const shadeMat = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.45, depthWrite: false });
 
@@ -1146,12 +1138,13 @@ function tickFlood() {
 function removeBlob(b) {
   b.magma.removeFromParent();
   b.mark.removeFromParent();
-  if (b.fire) b.fire.removeFromParent();
 }
 
 function clearBlobs() {
   blobs.forEach(removeBlob);
   blobs.length = 0;
+  clearFires();
+  clearSplats();
 }
 
 function resetHazards() {
@@ -1167,15 +1160,16 @@ function warmUp() {
   const at = new THREE.Vector3(...state.lava.pos_m);
   spawnBlob(at);
   const b = blobs[blobs.length - 1];
-  b.fire = makeGroundFire(at);
-  if (smokeMaps.length) b.fire.add(makeFxSprite(smokeMaps[0], THREE.NormalBlending, 3, true));
-  for (const mat of fireMats) b.fire.add(new THREE.Sprite(mat));
+  makeGroundFire(b);
+  if (smokeMaps.length) b.magma.add(makeFxSprite(smokeMaps[0], THREE.NormalBlending, 3, true));
+  for (const mat of fireMats) b.magma.add(new THREE.Sprite(mat));
   spawnCard({ x: at.x, y: at.y, z: at.z }, 0);
   const card = state.cards.pop().sprite;
   flood.sheet.visible = true;
-  for (const root of [b.magma, b.mark, b.fire, card]) {
+  for (const root of [b.magma, b.mark, card]) {
     root.traverse((o) => { o.visible = true; o.frustumCulled = false; });
   }
+  tickFires(1 / 60, []);
   renderLook(lookAt);
   card.removeFromParent();
   clearBlobs();
@@ -1183,7 +1177,7 @@ function warmUp() {
 }
 
 function inFire(p) {
-  return blobs.some((b) => b.landed && Math.abs(p.y - b.to.y) < 0.8 && Math.hypot(p.x - b.to.x, p.z - b.to.z) < BLOB_RADIUS);
+  return blobs.some((b) => b.landed && Math.abs(p.y - b.to.y) < 0.8 && Math.hypot(p.x - b.to.x, p.z - b.to.z) < SPREAD);
 }
 
 // 절반은 살아 있는 장작을 노리고, 넘친 뒤에는 늘 노린다. 잠기기 전의 다리는 노리지 않는다.
@@ -1221,14 +1215,7 @@ function spawnBlob(to) {
   const from = new THREE.Vector3(c[0] + Math.cos(a) * BLOB_FROM, Math.max(flood.y, c[1]) + 0.5, c[2] + Math.sin(a) * BLOB_FROM);
   const apex = from.clone().add(to).multiplyScalar(0.5);
   apex.y = Math.max(from.y, to.y) + BLOB_ARC;
-  const magma = new THREE.Group();
-  for (const [size, x, y, z] of [[1.1, 0, 0, 0], [0.8, 0.6, 0.2, 0.4], [0.7, -0.6, -0.3, -0.5]]) {
-    const part = new THREE.Mesh(blobGeo, magmaMat);
-    part.scale.setScalar(size);
-    part.position.set(x, y, z);
-    part.castShadow = true;
-    magma.add(part);
-  }
+  const magma = makeMagma();
   magma.position.copy(from);
   const mark = new THREE.Group();
   const shade = new THREE.Mesh(shadeGeo, shadeMat);
@@ -1240,54 +1227,19 @@ function spawnBlob(to) {
   if (state.phase === "playing") sound.launch(nearness(from.x, from.z));
 }
 
-// 땅불: 바닥 높이를 따라 놓인 불꽃 여러 개와 은은한 바닥 빛
-const glowGeo = new THREE.CircleGeometry(BLOB_RADIUS * 1.25, 32).rotateX(-Math.PI / 2);
-const glowMat = (() => {
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const g = c.getContext("2d");
-  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, "rgba(255,150,40,0.85)");
-  gr.addColorStop(0.6, "rgba(255,80,10,0.45)");
-  gr.addColorStop(1, "rgba(255,40,0,0)");
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-})();
-
-function makeGroundFire(to) {
-  const group = new THREE.Group();
-  group.position.copy(to);
-  const glow = new THREE.Mesh(glowGeo, glowMat);
-  glow.position.y = 0.12;
-  group.add(glow);
-  for (let i = 0; fireMats.length && i < 11; i++) {
-    const a = i * 2.4;
-    const r = Math.sqrt(i / 11) * BLOB_RADIUS * 0.9;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    const floor = findFloor(to.x + x, to.z + z, to.y + 0.3);
-    if (!floor || Math.abs(floor.y - to.y) > 1.6) continue;
-    const flame = makeFlame(i);
-    flame.position.set(x, floor.y - to.y, z);
-    flame.userData.size = 3 - (r / BLOB_RADIUS) * 1.2 + (i % 3) * 0.25;
-    flame.userData.wide = 1.7;
-    group.add(flame);
-  }
-  scene.add(group);
-  return group;
-}
-
-// 확 붙었다가 끝날 때 잦아든다.
-function syncGroundFire(b) {
-  const age = b.age - BLOB_FLIGHT;
-  const grow = clamp(age / 0.2, 0.05, 1) * clamp((FIRE_LINGER - age) / 0.8, 0.01, 1);
-  for (const obj of b.fire.children) {
-    const s = (obj.userData.size || 1) * grow;
-    obj.scale.set(s * (obj.userData.wide || 1), s, s);
-  }
+// 땅불. 절벽 너머, 바위, 용암에서는 타지 않는다. 다 넘친 뒤에 용암 위로 떨어진 불만 용암에서 탄다.
+const FIRE_EDGE = [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]];
+function makeGroundFire({ from, to }) {
+  const onLava = (findFloor(to.x, to.z, to.y + 0.3) || {}).lava;
+  const height = (x, z) => {
+    const floor = findFloor(x, z, to.y + 0.3);
+    if (!floor || Math.abs(floor.y - to.y) > 0.8 || (floor.lava && !onLava)) return null;
+    return state.rocks.some((r) => r.top > floor.y + 0.2 && Math.hypot(x - r.x, z - r.z) < r.r) ? null : floor.y;
+  };
+  // 불은 늘러붙은 용암 위에서만 올라온다.
+  const onto = onLava ? () => true : addSplat(scene, to, to.x - from.x, to.z - from.z, height);
+  // 불길은 폭이 있어서, 가장자리에서 조금 안쪽까지만 탄다.
+  return lightFire(to, (x, z) => (FIRE_EDGE.some(([a, b]) => height(x + a, z + b) === null) ? null : height(x, z)), onto);
 }
 
 function lavaLaunch(p, dx, dz, push = LAVA_PUSH, lift = LAVA_LIFT) {
@@ -1343,7 +1295,7 @@ function landBlob(b) {
   b.landed = true;
   b.magma.visible = false;
   b.mark.visible = false;
-  b.fire = makeGroundFire(b.to);
+  b.fire = makeGroundFire(b);
   sound.boom(nearness(b.to.x, b.to.z));
   burst("spark", b.to.x, b.to.y + 0.4, b.to.z, 16);
   burst("dust", b.to.x, b.to.y + 0.3, b.to.z, 8);
@@ -1393,8 +1345,10 @@ function tickBlobs(dt) {
         .addScaledVector(b.from, u * u)
         .addScaledVector(b.apex, 2 * u * t)
         .addScaledVector(b.to, t * t);
-      b.magma.rotation.x += 3.8 * dt;
-      b.magma.rotation.y += 2.8 * dt;
+      const along = (k) => u * (b.apex[k] - b.from[k]) + t * (b.to[k] - b.apex[k]);
+      flyMagma(b.magma, along("x"), along("y"), along("z"), b.age, dt);
+      // 날아가며 불똥을 흘린다.
+      if (Math.floor(b.age * 25) !== Math.floor((b.age - dt) * 25)) burst("spark", b.magma.position.x, b.magma.position.y, b.magma.position.z, 1);
       b.shade.scale.setScalar(Math.max(0.01, t));
       if (t >= 1) landBlob(b);
       else hitInFlight(b);
@@ -1405,7 +1359,8 @@ function tickBlobs(dt) {
         blobs.splice(i, 1);
         continue;
       }
-      syncGroundFire(b);
+      // 더 나오지 않게 하면, 떠 있던 불길은 1초 안에 저절로 사라진다.
+      if (b.age > BLOB_FLIGHT + FIRE_LINGER - 0.8) b.fire.stop();
     }
   }
 }
@@ -1436,13 +1391,27 @@ function accelTowards(p, tx, tz, dt) {
   p.vz += (dz / m) * step;
 }
 
+// 늘러붙은 용암에 발이 달라붙는다. BONK 돌진은 느려지지 않아서, 그것으로 빠져나올 수 있다.
+function inGoo(p) {
+  return !p.airborne && onHotSplat(p.x, p.y, p.z);
+}
+
+// 발을 뗄 때마다 쩍쩍 소리가 나고 용암이 튄다.
+function tickGoo(p, dt) {
+  p.gooT = Math.max(0, (p.gooT || 0) - dt);
+  if (p.gooT > 0 || Math.hypot(p.vx, p.vz) < 0.2 || !inGoo(p)) return;
+  p.gooT = 0.26;
+  burst("goo", p.x, p.y + 0.25, p.z, 7);
+  sound.squelch(nearness(p.x, p.z) * 0.6);
+}
+
 function moveBody(p, dt) {
   if (p.eliminated) return null;
   if (p.dashLock && !p.airborne) {
     p.vx = p.fwdX * p.dashSpeed;
     p.vz = p.fwdZ * p.dashSpeed;
   } else if ((!p.airborne || (p.steer && !p.onSlope)) && p.holding && p.bonkState === "normal") {
-    const wish = WALK * clamp(p.moveScale, 0, 1);
+    const wish = WALK * clamp(p.moveScale, 0, 1) * (inGoo(p) ? STICKY : 1);
     accelTowards(p, p.aimX * wish, p.aimZ * wish, dt);
   } else if (!p.dashLock && !p.onSlope) {
     brake(p, p.airborne ? BRAKE_AIR : BRAKE, dt);
@@ -1620,7 +1589,7 @@ function decideBot(p) {
   const dz = p.z - center[2];
   const m = Math.hypot(dx, dz) || 1;
   // 땅불이나 곧 떨어질 자리에 있으면 림을 따라 비켜난다.
-  const hot = !lava && blobs.find((b) => (b.landed || b.age > 1) && Math.hypot(p.x - b.to.x, p.z - b.to.z) < BLOB_RADIUS + 0.5);
+  const hot = !lava && blobs.find((b) => (b.landed || b.age > 1) && Math.hypot(p.x - b.to.x, p.z - b.to.z) < (b.landed ? SPREAD : BLOB_RADIUS) + 0.5);
   if (hot) {
     const side = (p.x - hot.to.x) * -dz + (p.z - hot.to.z) * dx >= 0 ? 1 : -1;
     p.wasFlee = true;
@@ -1700,7 +1669,8 @@ function updateBot(p) {
     if (!p.holding && canBonk(p)) startHold(p);
     return;
   }
-  if (p.releaseNow && p.holding) {
+  // 늘러붙은 용암에 붙잡히면 돌진해서 빠져나온다.
+  if (p.holding && (p.releaseNow || (p.holdTime > 0.5 && inGoo(p)))) {
     p.aimX = p.wantX;
     p.aimZ = p.wantZ;
     p.yaw = Math.atan2(p.aimZ, p.aimX);
@@ -1770,6 +1740,7 @@ function step(dt) {
   movePlayers(dt);
   for (const p of state.players) if (mine(p)) finishDash(p, dt);
   tickBlobs(dt);
+  for (const p of alive()) tickGoo(p, dt);
   for (const p of state.players) {
     if (p.eliminated || !mine(p)) continue;
     const floor = p.floor;
@@ -2187,6 +2158,8 @@ function loop(now) {
   for (const p of state.players) syncMesh(p, dt);
   tickParticles(dt);
   tickFireMats();
+  tickFires(dt, state.players);
+  tickSplats(dt);
   for (const card of state.cards) {
     card.age += dt;
     const t = card.age / 0.26;
@@ -2285,6 +2258,7 @@ loadMap().then(async (ok) => {
   await loadLog();
   await loadBonkTex();
   await loadFire();
+  await setupGroundFire(scene, camera, SPREAD);
   warmUp();
   openMenu();
 });

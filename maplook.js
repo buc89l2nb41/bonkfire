@@ -5,8 +5,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Sky } from "three/addons/objects/Sky.js";
+import { HazeOutputPass, tickHaze } from "./heathaze.js";
 
 let look = null;
 let sky = null;
@@ -24,7 +24,7 @@ export async function setupLook(base, files, renderer, scene, camera, lights) {
   const volcanic = style.style === "volcanic";
   const clouds = volcanic && !style.changed.some((k) => k.startsWith("sky"));
   if (clouds && !style.changed.includes("fogColor")) style.fog.color = "#8a5560";
-  look = createLook(THREE, { EffectComposer, RenderPass, GTAOPass, UnrealBloomPass, OutputPass, Sky }, {
+  look = createLook(THREE, { EffectComposer, RenderPass, GTAOPass, UnrealBloomPass, OutputPass: HazeOutputPass, Sky }, {
     renderer, scene, camera, style, lights,
     lite: window.matchMedia("(pointer: coarse)").matches,
     shadowSize: 2048,
@@ -143,6 +143,7 @@ export function renderLook(lookAt) {
     sky.position.copy(cameraRef.position);
     sky.material.uniforms.uTime.value = clock.getElapsedTime();
   }
+  tickHaze(cameraRef, clock.getElapsedTime());
   look.render(lookAt);
 }
 
