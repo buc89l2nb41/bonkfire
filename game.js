@@ -382,8 +382,14 @@ function placeProps(propRoot, data) {
   }
 }
 
+// 다리 널 사이의 좁은 틈으로 빠지지 않게, 발밑이 비면 발 너비만큼 옆도 본다.
+const FOOT = [[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]];
 function findFloor(x, z, feetY) {
-  const floor = floorUnder(state.terrain, x, z, feetY + STEP + 0.08, feetY - FALL_DEPTH - 8, WALKABLE);
+  const top = feetY + STEP + 0.08;
+  let floor = floorUnder(state.terrain, x, z, top, feetY - FALL_DEPTH - 8, WALKABLE);
+  for (let i = 0; i < FOOT.length && (!floor || floor.y < feetY - STEP); i++) {
+    floor = floorUnder(state.terrain, x + FOOT[i][0], z + FOOT[i][1], top, feetY - STEP, WALKABLE) || floor;
+  }
   if (flood.on && (!floor || floor.y < flood.y)) {
     const c = state.lava.pos_m;
     if (Math.hypot(x - c[0], z - c[2]) < flood.r) {
