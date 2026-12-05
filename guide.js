@@ -44,7 +44,7 @@ const picture = (what) => `<svg viewBox="0 0 200 120" aria-hidden="true"><rect w
 
 export function guideCards(flood) {
   const cards = [
-    ["걷기", "누르고 있으면 커서 쪽으로 걷습니다.", GROUND
+    ["걷기", "아무 데나 누른 채 끌면, 끈 쪽으로 걷습니다. 장작을 가리지 않아도 됩니다.", GROUND
       + at(0, 96, move(log(BLUE), "35 0;125 0;125 0", "0;0.8;1"))
       + at(160, 50, `<circle r="6" fill="none" stroke="#fff" stroke-width="3">${change("r", "6;20;6", "0;0.5;1")}${change("opacity", "1;0;1", "0;0.5;1")}</circle>
         <path d="M0 0V24L6 18L11 29L16 27L11 16H19Z" fill="#fff" stroke="${INK}" stroke-width="2.5"/>`)],

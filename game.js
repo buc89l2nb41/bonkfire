@@ -106,7 +106,22 @@ grad.needsUpdate = true;
 const tmp = new THREE.Vector3();
 const normal = new THREE.Vector3();
 
-const mouse = { x: 0, y: 0, down: false };
+const mouse = { x: 0, y: 0, ox: 0, oy: 0, down: false, id: null };
+// 누른 자리에 보이는 스틱
+const stick = document.createElement("div");
+stick.id = "stick";
+stick.innerHTML = "<i></i>";
+document.body.append(stick);
+function drawStick() {
+  const on = mouse.down && (state.phase === "playing" || state.phase === "countdown") && state.players.some((p) => p.scheme === "mouse" && !p.eliminated);
+  stick.style.display = on ? "block" : "none";
+  if (!on) return;
+  const dx = mouse.x - mouse.ox;
+  const dy = mouse.y - mouse.oy;
+  const k = Math.min(1, STICK / (Math.hypot(dx, dy) || 1));
+  stick.style.transform = `translate(${mouse.ox}px, ${mouse.oy}px)`;
+  stick.firstChild.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+}
 
 const state = {
   phase: "boot",
@@ -1507,16 +1522,16 @@ function separate() {
   }
 }
 
-function screenAim(p) {
-  const rect = canvas.getBoundingClientRect();
-  const ndcX = ((mouse.x - rect.left) / rect.width) * 2 - 1;
-  const ndcY = -((mouse.y - rect.top) / rect.height) * 2 + 1;
-  tmp.set(p.x, p.y + HALF, p.z).project(camera);
-  const dx = ndcX - tmp.x;
-  const dy = ndcY - tmp.y;
-  const px = Math.hypot(dx * rect.width * 0.5, dy * rect.height * 0.5);
-  if (px <= 1) return null;
-  const scale = px <= 24 ? 0 : clamp((px - 24) / (90 - 24), 0, 1);
+// 누른 자리가 가운데인 스틱. 그 자리에서 끈 쪽(화면 기준 위·아래·왼쪽·오른쪽)으로 걷는다.
+// 장작을 손가락으로 가리지 않아도 된다.
+const STICK = 60;
+const STICK_DEAD = 10;
+function screenAim() {
+  const dx = mouse.x - mouse.ox;
+  const dy = mouse.oy - mouse.y;
+  const px = Math.hypot(dx, dy);
+  if (px <= STICK_DEAD) return null;
+  const scale = clamp((px - STICK_DEAD) / (STICK * 0.8 - STICK_DEAD), 0, 1);
   const forward = new THREE.Vector3();
   camera.getWorldDirection(forward);
   forward.y = 0;
@@ -1533,7 +1548,7 @@ function screenAim(p) {
 function updateAim(p) {
   if (!p.holding || p.bonkState !== "normal") return;
   if (p.scheme === "mouse") {
-    const aim = screenAim(p);
+    const aim = screenAim();
     if (!aim) {
       p.moveScale = 0;
       return;
@@ -2078,7 +2093,7 @@ function openMenu() {
         <button type="button" id="guide">게임 방법</button>
       </div>
       <dl class="how">
-        <dt>마우스 누르기</dt><dd>커서 쪽으로 걷기</dd>
+        <dt>누른 채 끌기</dt><dd>누른 자리에서 끈 쪽으로 걷기</dd>
         <dt>마우스 떼기</dt><dd>BONK! 길게 누르면 강타</dd>
         <dt>F / M</dt><dd>전체 화면 / 소리 끄기</dd>
       </dl>
@@ -2173,6 +2188,7 @@ function loop(now) {
     c.sprite.removeFromParent();
     return false;
   });
+  drawStick();
   updateCamera(Math.max(dt, 0.001));
   if (state.phase === "countdown" || state.phase === "playing" || state.phase === "roundover") drawHud();
   if (lookOn()) renderLook(lookAt);
@@ -2214,24 +2230,35 @@ window.advanceTime = (ms) => {
 
 window.addEventListener("pointerdown", wakeSound);
 canvas.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0) return;
-  mouse.x = e.clientX;
-  mouse.y = e.clientY;
+  // 두 번째 손가락은 무시한다.
+  if (e.button !== 0 || mouse.down) return;
+  mouse.x = mouse.ox = e.clientX;
+  mouse.y = mouse.oy = e.clientY;
   mouse.down = true;
+  mouse.id = e.pointerId;
+  canvas.setPointerCapture(e.pointerId);
   if (state.phase !== "playing" && state.phase !== "countdown") return;
   const p = state.players.find((q) => q.scheme === "mouse");
   if (p && p.eliminated) watchNext();
   else if (p) startHold(p);
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (mouse.down && e.pointerId !== mouse.id) return;
   mouse.x = e.clientX;
   mouse.y = e.clientY;
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || !mouse.down || e.pointerId !== mouse.id) return;
   mouse.down = false;
   const p = state.players.find((q) => q.scheme === "mouse");
   if (p && p.holding) releaseBonk(p);
+});
+// 알림 등으로 손가락이 끊기면 돌진하지 않고 멈춘다.
+canvas.addEventListener("pointercancel", (e) => {
+  if (!mouse.down || e.pointerId !== mouse.id) return;
+  mouse.down = false;
+  const p = state.players.find((q) => q.scheme === "mouse");
+  if (p) cancelHold(p);
 });
 window.addEventListener("keydown", (e) => {
   // 이름을 적는 동안에는 F, M이 글자다.
